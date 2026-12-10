@@ -264,18 +264,28 @@ async function loadWeather() {
     $('#wIcon').innerHTML = c.icons === 'none' ? '' : c.icons === 'color' ? EMOJI[kind] : svg(kind);
     $('#wIcon').style.color = c.icons === 'black' ? '#111' : c.icons === 'white' ? '#fff' : '';
     $('#wTemp').textContent = Math.round(w.temp) + u;
-    $('#wMore').textContent = [c.show_place && w.place, c.show_text && T.wmo[w.code],
-      c.minmax && `${Math.round(w.min)}${u} · ${Math.round(w.max)}${u}`, c.rain && w.rain >= 20 && `${w.rain}% ${tr('s.rain')}`].filter(Boolean).join(' · ');
+    $('#wMore').innerHTML = [c.show_place && esc(w.place), c.show_text && esc(T.wmo[w.code]),
+      c.minmax && `${Math.round(w.min)}${u} · ${Math.round(w.max)}${u}`, c.rain && w.rain >= 20 && `${w.rain}% ${esc(tr('s.rain'))}`,
+      c.wind && w.wind != null && windHTML(w.wind, w.wind_dir)].filter(Boolean).join(' · ');
     $('#wMore').hidden = !$('#wMore').textContent;
     $('#wExtra').replaceChildren(...(w.extra || []).map(x => {
       const k = wmoKind(x.code, x.is_day), row = document.createElement('div');
       row.innerHTML = c.icons === 'none' ? '' : c.icons === 'color' ? EMOJI[k] : svg(k);
       row.append(` ${Math.round(x.temp)}${u} ${x.place}` + (c.minmax ? ` · ${Math.round(x.min)}${u} · ${Math.round(x.max)}${u}` : ''));
+      if (c.wind && x.wind != null) row.insertAdjacentHTML('beforeend', ' · ' + windHTML(x.wind, x.wind_dir));
       return row;
     }));
     $('#wExtra').hidden = !w.extra?.length;
     stackOverlays();
   } catch (e) { /* offline: keep last */ }
+}
+
+// wind: speed arrives in m/s; the arrow points where the wind blows (it comes from wind_dir)
+const WIND_UNITS = { ms: [1, 'm/s'], kmh: [3.6, 'km/h'], mph: [2.23694, 'mph'], kn: [1.94384, 'kn'] };
+function windHTML(ms, dir) {
+  const [k, unit] = WIND_UNITS[cfg.weather.wind_unit] || WIND_UNITS.ms, v = Math.round(ms * k);
+  const arrow = v ? `<svg class="warr" viewBox="0 0 24 24" style="transform:rotate(${+dir || 0}deg)"><path d="M12 24 5.5 14H10.5V0h3v14h6.5z"/></svg>` : '';
+  return `<span class="wwind">${arrow}${v} ${unit}</span>`;
 }
 
 // ---------- weather page: main place in full, the others as cards ----------
@@ -329,14 +339,14 @@ function drawForecast() {
   $('#wMain').innerHTML = `
     <div class="wnow">${wIco(f.code, f.is_day)}<div><div class="wplace">${place}</div><div class="wbig">${deg(f.temp, f)}</div>
       <div>${T.wmo[f.code] || ''} · ${deg(d0.min ?? f.temp, f)} · ${deg(d0.max ?? f.temp, f)}</div>
-      <div class="small">${tr('s.feels')} ${deg(f.feels, f)} · ${tr('s.humidity')} ${f.humidity}% · ${tr('s.wind')} ${Math.round(f.wind)} km/h${d0.sunrise ? ` · ☀ ${hm(d0.sunrise)}–${hm(d0.sunset)}` : ''}</div></div></div>
+      <div class="small">${tr('s.feels')} ${deg(f.feels, f)} · ${tr('s.humidity')} ${f.humidity}% · ${tr('s.wind')} ${windHTML(f.wind, f.wind_dir)}${d0.sunrise ? ` · ☀ ${hm(d0.sunrise)}–${hm(d0.sunset)}` : ''}</div></div></div>
     <h2>${tr('s.next24')} <span class="lg"><i class="w"></i>${tr('s.temp')} <i class="r"></i>${tr('s.rainProb')}</span></h2>${lineChart([{ v: f.hours.map(h => h.temp), cls: 'warm' }, { v: f.hours.map(h => h.rain), cls: 'rain', fill: true, range: [0, 100] }], 30)}<div class="hours">${hoursHTML(f, 2)}</div>`;
   $('#wDays').innerHTML = `<h2>${tr('s.next7')} · ${place}</h2>` + lineChart([{ v: f.days.map(d => d.max), cls: 'warm' }, { v: f.days.map(d => d.min), cls: 'warm low' }, { v: f.days.map(d => d.rain), cls: 'rain', fill: true, range: [0, 100] }], 34) + f.days.map((d, i) => `<div class="dy"><div><b>${dayName(d.date, i)}</b><div class="dd">${T.wmo[d.code] || ''}</div></div>${wIco(d.code, true)}<div class="dt"><b>${deg(d.min, f)} · ${deg(d.max, f)}</b><div class="rn">${d.rain >= 10 ? d.rain + '% ' + tr('s.rain') : ''}</div></div></div>`).join('');
   $('#wOthers').replaceChildren(...forecasts.map((o, i) => {
     if (i === wSel) return '';
     const b = document.createElement('button'), od = o.days[0] || {};
     b.className = 'wcard';
-    b.innerHTML = `<div class="wch">${wIco(o.code, o.is_day)}<div><div class="wplace">${esc(o.place)}</div><div><b>${deg(o.temp, o)}</b> · ${deg(od.min ?? o.temp, o)} · ${deg(od.max ?? o.temp, o)} <span class="small">${T.wmo[o.code] || ''}${od.rain >= 10 ? ` · ${od.rain}%` : ''}</span></div></div></div>${lineChart([{ v: o.hours.map(h => h.temp), cls: 'warm' }, { v: o.hours.map(h => h.rain), cls: 'rain', fill: true, range: [0, 100] }], 22)}<div class="hours mini">${hoursHTML(o, 6)}</div>`;
+    b.innerHTML = `<div class="wch">${wIco(o.code, o.is_day)}<div><div class="wplace">${esc(o.place)}</div><div><b>${deg(o.temp, o)}</b> · ${deg(od.min ?? o.temp, o)} · ${deg(od.max ?? o.temp, o)} <span class="small">${T.wmo[o.code] || ''}${od.rain >= 10 ? ` · ${od.rain}%` : ''}${cfg.weather.wind ? ` · ${windHTML(o.wind, o.wind_dir)}` : ''}</span></div></div></div>${lineChart([{ v: o.hours.map(h => h.temp), cls: 'warm' }, { v: o.hours.map(h => h.rain), cls: 'rain', fill: true, range: [0, 100] }], 22)}<div class="hours mini">${hoursHTML(o, 6)}</div>`;
     b.onclick = () => { wSel = i; drawForecast(); };
     return b;
   }));
