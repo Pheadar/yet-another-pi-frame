@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Wi-Fi</title>
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/admin.css">
+<script src="/static/i18n.js"></script>
+</head>
+<body>
+<section class="center">
+  <div class="narrow" id="box">
+    <p class="eyebrow">Wi-Fi</p>
+    <h1 id="title"></h1>
+    <p class="lead" data-t="wp.text"></p>
+    <ul class="list" id="list"><li class="small" data-t="wp.loading"></li></ul>
+    <div class="row"><input id="other" data-tp="wp.other" class="grow"><input id="otherPw" type="password" data-tp="password" class="grow"><button id="otherBtn" data-t="connect"></button></div>
+  </div>
+</section>
+<script>
+'use strict';
+// The phone joined the frame's setup hotspot: pick the home Wi-Fi here.
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+async function connect(ssid, password) {
+  await fetch('/api/wifi/connect', { method: 'POST', headers: { 'X-Frame': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ ssid, password }) });
+  $('#box').replaceChildren(el('p', { className: 'eyebrow', textContent: 'Wi-Fi' }), el('h1', { textContent: tr('wp.connectingTo', { ssid }) }), el('p', { className: 'lead', textContent: tr('wp.after') }));
+}
+fetch('/api/setup').then(r => r.json()).catch(() => ({})).then(s => {
+  setLang(s.language); translatePage(); $('#title').textContent = tr('wp.title');
+  document.documentElement.dataset.theme = 'auto';
+  return fetch('/api/wifi/scan').then(r => r.json());
+}).then(list => {
+  $('#list').replaceChildren(...(list || []).map(n => {
+    const pw = el('input', { type: 'password', placeholder: tr('password'), hidden: !n.secure });
+    return el('li', {}, el('span', { className: 'grow', textContent: `${n.ssid} ${n.secure ? '🔒' : ''}` }), pw, el('button', { textContent: tr('connect'), onclick: () => connect(n.ssid, pw.value) }));
+  }));
+  if (!list || !list.length) $('#list').replaceChildren(el('li', { className: 'small', textContent: tr('wifi.noneFound') }));
+});
+$('#otherBtn').onclick = () => $('#other').value && connect($('#other').value, $('#otherPw').value);
+</script>
+</body>
+</html>

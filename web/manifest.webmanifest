@@ -1,0 +1,13 @@
+{
+  "name": "Yet Another Pi Frame",
+  "short_name": "Pi Frame",
+  "description": "Local-first photo frame: slideshow, weather and calendar.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

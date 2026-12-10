@@ -1,0 +1,7 @@
+.git
+build
+dist
+data
+data-*
+*.md
+docs

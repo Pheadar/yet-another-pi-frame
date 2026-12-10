@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for an SSH on/off request from the frame
+
+[Path]
+PathExists=/data/.ssh-request
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+// the frame app (user "frame") may manage Wi-Fi, set the time zone and reboot/power off. Nothing else.
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "frame") return polkit.Result.NOT_HANDLED;
+  if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0) return polkit.Result.YES;
+  if (/^org\.freedesktop\.login1\.(reboot|power-off)(-multiple-sessions|-ignore-inhibit)?$/.test(action.id)) return polkit.Result.YES;
+  if (action.id === "org.freedesktop.timedate1.set-timezone") return polkit.Result.YES;
+  return polkit.Result.NOT_HANDLED;
+});

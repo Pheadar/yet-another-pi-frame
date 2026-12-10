@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for a factory reset request from the frame
+
+[Path]
+PathExists=/data/.reset-requested
+
+[Install]
+WantedBy=multi-user.target

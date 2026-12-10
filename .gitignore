@@ -1,0 +1,9 @@
+build/
+deploy/keys/*.pub
+*.tmp
+data/
+data-*/
+dist/
+CLAUDE.local.md
+PLAN.private.md
+.claude/

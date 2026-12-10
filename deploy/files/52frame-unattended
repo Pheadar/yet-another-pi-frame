@@ -1,0 +1,15 @@
+// the frame: Debian security + regular updates, Raspberry Pi packages, Tailscale.
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=${distro_codename},label=Debian";
+    "origin=Debian,codename=${distro_codename}-updates";
+    "origin=Debian,codename=${distro_codename},label=Debian-Security";
+    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+    "origin=Raspberry Pi Foundation,codename=${distro_codename}";
+    "origin=Tailscale";
+};
+Unattended-Upgrade::AutoFixInterruptedDpkg "true";   // finish an update cut by a power loss
+Unattended-Upgrade::MinimalSteps "true";             // small steps: a power cut loses little
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
