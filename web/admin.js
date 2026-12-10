@@ -133,10 +133,12 @@ const FORMS = {
     ['weather.extra_size', 'f.extraSize', 'range', [0.4, 2, 0.05], 'h.extraSize'],
     ['weather.icons', 'f.icons', 'select', [['color', 'o.color'], ['white', 'o.iconWhite'], ['black', 'o.iconBlack'], ['none', 'o.noIcon']]],
     ['weather.units', 'f.units', 'select', [['celsius', '=°C'], ['fahrenheit', '=°F']]],
+    ['weather.wind_unit', 'f.windUnit', 'select', [['ms', '=m/s'], ['kmh', '=km/h'], ['mph', '=mph'], ['kn', '=kn']]],
     ['weather.show_text', 'f.showText', 'bool'],
     ['weather.show_place', 'f.showPlace', 'bool'],
     ['weather.minmax', 'f.minmax', 'bool'],
     ['weather.rain', 'f.rain', 'bool'],
+    ['weather.wind', 'f.wind', 'bool'],
   ],
   formCalendar: [
     ...overlay('calendar', 'f.showCal'),

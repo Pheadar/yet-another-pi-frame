@@ -54,6 +54,7 @@ body.st-box .ov > :only-child { border-radius: calc(var(--u)*1); }
 #wNow { font-size: 2.4em; font-weight: 300; line-height: 1.1; display: flex; gap: .3em; align-items: center; }
 .tr #wNow, .br #wNow { justify-content: flex-end; }
 #wIcon svg.i { width: 1em; height: 1em; } #wMore { font-size: .95em; }
+.wwind { white-space: nowrap; } svg.warr { width: 1.1em; height: 1.1em; vertical-align: -.2em; margin: 0 .1em; fill: currentColor; }
 #wExtra { font-size: .8em; margin-top: .4em; line-height: 1.4; } #wExtra svg.i { width: 1em; height: 1em; vertical-align: -.12em; }
 #wExtra .i, #wExtra img { vertical-align: middle; }
 #caption { font-size: .85em; opacity: .85; }

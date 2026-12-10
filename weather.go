@@ -18,7 +18,9 @@ type Weather struct {
 	IsDay   bool       `json:"is_day"`
 	Max     float64    `json:"max"`
 	Min     float64    `json:"min"`
-	Rain    int        `json:"rain"` // precipitation probability max, %
+	Rain    int        `json:"rain"`     // precipitation probability max, %
+	Wind    float64    `json:"wind"`     // m/s
+	WindDir int        `json:"wind_dir"` // degrees the wind comes from
 	Units   string     `json:"units"`
 	Place   string     `json:"place"`
 	Updated int64      `json:"updated"`
@@ -76,7 +78,8 @@ func (wc *WeatherCache) get(s Spot, units string) (*Weather, error) {
 	q := url.Values{}
 	q.Set("latitude", fmt.Sprint(s.Lat))
 	q.Set("longitude", fmt.Sprint(s.Lon))
-	q.Set("current", "temperature_2m,weather_code,is_day")
+	q.Set("current", "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m")
+	q.Set("wind_speed_unit", "ms")
 	q.Set("daily", "temperature_2m_max,temperature_2m_min,precipitation_probability_max")
 	q.Set("timezone", "auto")
 	q.Set("forecast_days", "1")
@@ -88,6 +91,8 @@ func (wc *WeatherCache) get(s Spot, units string) (*Weather, error) {
 			T    float64 `json:"temperature_2m"`
 			Code int     `json:"weather_code"`
 			Day  int     `json:"is_day"`
+			Wind float64 `json:"wind_speed_10m"`
+			Dir  int     `json:"wind_direction_10m"`
 		} `json:"current"`
 		Daily struct {
 			Max  []float64 `json:"temperature_2m_max"`
@@ -104,7 +109,7 @@ func (wc *WeatherCache) get(s Spot, units string) (*Weather, error) {
 		return nil, err
 	}
 	w := &Weather{Temp: r.Current.T, Code: r.Current.Code, IsDay: r.Current.Day == 1,
-		Units: units, Place: s.Name, Updated: time.Now().Unix()}
+		Wind: r.Current.Wind, WindDir: r.Current.Dir, Units: units, Place: s.Name, Updated: time.Now().Unix()}
 	if len(r.Daily.Max) > 0 {
 		w.Max, w.Min = r.Daily.Max[0], r.Daily.Min[0]
 	}
@@ -152,7 +157,7 @@ type Day struct {
 	Max     float64 `json:"max"`
 	Min     float64 `json:"min"`
 	Rain    int     `json:"rain"`
-	Wind    float64 `json:"wind"`
+	Wind    float64 `json:"wind"` // m/s
 	Sunrise string  `json:"sunrise"`
 	Sunset  string  `json:"sunset"`
 }
@@ -163,7 +168,8 @@ type Forecast struct {
 	Temp     float64 `json:"temp"`
 	Feels    float64 `json:"feels"`
 	Humidity int     `json:"humidity"`
-	Wind     float64 `json:"wind"` // km/h
+	Wind     float64 `json:"wind"`     // m/s
+	WindDir  int     `json:"wind_dir"` // degrees the wind comes from
 	Code     int     `json:"code"`
 	IsDay    bool    `json:"is_day"`
 	Hours    []Hour  `json:"hours"`
@@ -192,7 +198,8 @@ func getForecast(s Spot, units string) (*Forecast, error) {
 	q := url.Values{}
 	q.Set("latitude", fmt.Sprint(s.Lat))
 	q.Set("longitude", fmt.Sprint(s.Lon))
-	q.Set("current", "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day")
+	q.Set("current", "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,weather_code,is_day")
+	q.Set("wind_speed_unit", "ms")
 	q.Set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day")
 	q.Set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset")
 	q.Set("timezone", "auto")
@@ -207,6 +214,7 @@ func getForecast(s Spot, units string) (*Forecast, error) {
 			Feels float64 `json:"apparent_temperature"`
 			Hum   int     `json:"relative_humidity_2m"`
 			Wind  float64 `json:"wind_speed_10m"`
+			Dir   int     `json:"wind_direction_10m"`
 			Code  int     `json:"weather_code"`
 			Day   int     `json:"is_day"`
 		} `json:"current"`
@@ -241,7 +249,7 @@ func getForecast(s Spot, units string) (*Forecast, error) {
 		return 0
 	}
 	f := &Forecast{Place: s.Name, Units: units, Temp: r.Current.T, Feels: r.Current.Feels, Humidity: r.Current.Hum,
-		Wind: r.Current.Wind, Code: r.Current.Code, IsDay: r.Current.Day == 1, Hours: []Hour{}, Days: []Day{}}
+		Wind: r.Current.Wind, WindDir: r.Current.Dir, Code: r.Current.Code, IsDay: r.Current.Day == 1, Hours: []Hour{}, Days: []Day{}}
 	h := r.Hourly
 	for i := 0; i < len(h.Time) && i < len(h.T) && i < len(h.Code) && i < len(h.Day); i++ {
 		f.Hours = append(f.Hours, Hour{h.Time[i], h.T[i], h.Code[i], h.Day[i] == 1, at(h.Rain, i)})

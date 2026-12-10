@@ -57,6 +57,7 @@ type WeatherLook struct {
 	Overlay
 	MinMax    bool    `json:"minmax"`
 	Rain      bool    `json:"rain"`
+	Wind      bool    `json:"wind"`
 	Icons     string  `json:"icons"` // color, white, black, none
 	ShowText  bool    `json:"show_text"`
 	ShowPlace bool    `json:"show_place"`
@@ -65,11 +66,12 @@ type WeatherLook struct {
 
 type WeatherConf struct {
 	WeatherLook
-	Place string  `json:"place"`
-	Lat   float64 `json:"lat"`
-	Lon   float64 `json:"lon"`
-	Units string  `json:"units"` // celsius, fahrenheit
-	Extra []Spot  `json:"extra"` // up to 2 more places, shown smaller
+	Place    string  `json:"place"`
+	Lat      float64 `json:"lat"`
+	Lon      float64 `json:"lon"`
+	Units    string  `json:"units"`     // celsius, fahrenheit
+	WindUnit string  `json:"wind_unit"` // ms, kmh, mph, kn
+	Extra    []Spot  `json:"extra"`     // up to 2 more places, shown smaller
 }
 
 // CalEvent: an event added in the settings (birthdays, visits, holidays…)
@@ -208,6 +210,7 @@ func defaultConfig() *Config {
 	c.Weather.Overlay = Overlay{true, "bottom-right", 1, 0.9}
 	c.Weather.Units, c.Weather.MinMax, c.Weather.ExtraSize = "celsius", true, 0.8
 	c.Weather.Rain, c.Weather.Icons, c.Weather.ShowText, c.Weather.ShowPlace = true, "color", true, true
+	c.Weather.Wind, c.Weather.WindUnit = true, "ms"
 	c.Weather.Extra = []Spot{}
 	c.Calendar.Overlay = Overlay{true, "top-left", 1, 0.9}
 	c.Calendar.Count, c.Calendar.Days, c.Calendar.Flights, c.Calendar.Events = 3, 30, true, []CalEvent{}
