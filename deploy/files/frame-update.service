@@ -1,0 +1,8 @@
+[Unit]
+Description=the frame: install the latest signed release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/frame-update

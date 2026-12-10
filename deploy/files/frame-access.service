@@ -1,0 +1,6 @@
+[Unit]
+Description=the frame: turn SSH on or off
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/frame-access

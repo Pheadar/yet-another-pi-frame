@@ -1,0 +1,6 @@
+[Unit]
+Description=the frame factory reset (browser data, reboot)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/frame-reset

@@ -1,0 +1,25 @@
+#!/bin/bash
+# the frame: daily self-update (root, frame-update.timer).
+# Installs the latest GitHub release, only if both signatures (Ed25519 and ML-DSA) match the keys installed with the frame.
+set -euo pipefail
+REPO=Pheadar/yet-another-pi-frame
+D=/usr/local/share/frame
+TAG=$(curl -fsSI -o /dev/null -w '%{redirect_url}' "https://github.com/$REPO/releases/latest" | sed 's|.*/tag/||') || exit 0
+[[ $TAG =~ ^v[0-9]+(\.[0-9]+){1,2}$ ]] || exit 0
+CUR=$(cat $D/version 2>/dev/null || echo v0)
+[ "$TAG" = "$CUR" ] && exit 0
+# never go back to an older release, even a signed one
+[ "$(printf '%s\n%s\n' "$CUR" "$TAG" | sort -V | tail -1)" = "$TAG" ] || exit 0
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+U="https://github.com/$REPO/releases/download/$TAG"
+curl -fsSL -o "$T/frame.tar.gz" "$U/yet-another-pi-frame-arm64.tar.gz"
+curl -fsSL -o "$T/frame.tar.gz.sig" "$U/yet-another-pi-frame-arm64.tar.gz.sig"
+curl -fsSL -o "$T/frame.tar.gz.mldsa" "$U/yet-another-pi-frame-arm64.tar.gz.mldsa"
+ssh-keygen -Y verify -f $D/release-signers -I release@yet-another-pi-frame -n yet-another-pi-frame -s "$T/frame.tar.gz.sig" < "$T/frame.tar.gz"
+# and ML-DSA (post-quantum), checked by the frame already installed, not by the download
+/usr/local/bin/frame -verify-release "$T/frame.tar.gz"
+mkdir "$T/x"; tar -xzf "$T/frame.tar.gz" -C "$T/x"
+[ "$(cat "$T/x/VERSION")" = "$TAG" ] || { logger -t frame-update "$TAG: version inside does not match"; exit 1; }
+FRAME_UPDATE=1 bash "$T/x/deploy/setup.sh"
+systemctl restart frame.service frame-screen.service
+logger -t frame-update "updated to $TAG"

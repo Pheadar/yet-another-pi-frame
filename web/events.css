@@ -1,0 +1,56 @@
+/* the frame — calendar list and event editor (events.js), on the screen and in the settings.
+   Colours: the screen's page tokens (--pg…) where they exist, else the settings' (--bg…). Sizes follow the page's font. */
+.evx, .cal-list, .evpage, .tpick { --e-bg: var(--pg, var(--bg)); --e-fg: var(--pf, var(--fg)); --e-mut: var(--pm, var(--mut)); --e-line: var(--pl, var(--line2)); --e-card: var(--pc, var(--bg2)); }
+svg.evi { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: inline-block; vertical-align: -.2em; }
+
+/* the list: months, one line per event */
+.cal-list h2 { font: 500 .72em "Frame Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: .12em; color: var(--e-mut); margin: .75em 0 .25em; break-after: avoid; }
+.cal-list section { break-inside: avoid; padding-top: .75em; } .cal-list section h2 { margin-top: 0; }
+.cev { display: grid; grid-template-columns: 3.2em 1fr auto; align-items: center; gap: .95em; padding: .45em 0; border-bottom: 1px solid var(--e-line); break-inside: avoid; }
+.cev .cd { text-align: center; line-height: 1.05; } .cev .cd b { display: block; font-size: 1.6em; font-weight: 300; }
+.cev .cd span, .cev .ct { color: var(--e-mut); font-size: .8em; }
+.cev .cm { min-width: 0; } .cev .cn { font-weight: 500; overflow-wrap: anywhere; } .cev .cn svg.evi { width: .95em; height: .95em; vertical-align: -.1em; color: var(--e-mut); }
+.cev .cu { font-size: .9em; white-space: nowrap; }
+.cev.ed { cursor: pointer; } .cev.ed:active { background: var(--e-card); }
+.cev.old { opacity: .55; } .cev.old .cd b { font-size: 1.3em; }
+.cal-list .none { color: var(--e-mut); padding: 1.9em 0; }
+
+/* the editor: a sheet over the page */
+.evx { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 1em; touch-action: manipulation; }
+.evx.top { align-items: flex-start; padding-top: 2vh; font-size: .85em; } /* the screen: above its keyboard */
+.evx .sh { background: var(--e-bg); color: var(--e-fg); border: 1px solid var(--e-line); border-radius: .8em; padding: 1.1em 1.3em; width: min(50em, 100%);
+  max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: .6em; }
+.evx h3 { font-size: 1.2em; font-weight: 500; margin: 0 0 .2em; }
+.evx .evl { font: 500 .72em "Frame Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: .12em; color: var(--e-mut); margin-top: .4em; }
+.evx input.evt { font: inherit; color: var(--e-fg); background: transparent; border: 1px solid var(--e-line); border-radius: .5em; min-height: 2.6em; padding: 0 .8em; width: 100%;
+  user-select: text; -webkit-user-select: text; }
+.evx input.evt:focus { outline: none; border-color: var(--e-fg); }
+.evx .evrow { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; }
+.evx .evrow .evrow { flex-wrap: nowrap; } .evx .evrow .evrow.dt, .evx .evrow.dt { flex-wrap: wrap; }
+@media (max-width: 30rem) { .evx { padding: .6em; } .evx .sh { padding: 1em; } .evx .stp .sb { min-width: 2.4em; } }
+.evx button { font: inherit; color: var(--e-fg); background: var(--e-card); border: 1px solid var(--e-line); border-radius: .6em; min-height: 2.6em; min-width: 2.6em;
+  padding: 0 1em; display: inline-flex; align-items: center; justify-content: center; gap: .45em; cursor: pointer; white-space: nowrap; }
+.evx button:active { opacity: .7; }
+.evx button.ghost { background: transparent; }
+.evx .evbtns { display: flex; gap: .6em; align-items: center; margin-top: .6em; flex-wrap: wrap; } .evx .grow { flex: 1; }
+.evx .evbtns button:last-child:not(.ghost), .evx button.danger { background: var(--e-fg); color: var(--e-bg); border-color: var(--e-fg); }
+.evx button.del { border-style: dashed; }
+.evx .stp { display: inline-flex; align-items: center; border: 1px solid var(--e-line); border-radius: .6em; overflow: hidden; }
+.evx .stp .sb { border: 0; border-radius: 0; background: var(--e-card); min-width: 2.8em; padding: 0; }
+.evx .stp .sv { min-width: 2.4em; text-align: center; font-variant-numeric: tabular-nums; padding: 0 .3em; }
+.evx .stp.s-mo .sv { min-width: 3.4em; } .evx .stp.s-yr .sv { min-width: 3.2em; }
+.evx .colon { font-weight: 500; }
+.evx .tog { background: transparent; } .evx .tog.on { border-color: var(--e-fg); }
+.evx .small { color: var(--e-mut); }
+
+/* the calendar page inside the settings (a phone; the screen has its own) */
+.evpage { position: fixed; inset: 0; z-index: 35; background: var(--e-bg); color: var(--e-fg); overflow-y: auto; padding: 1rem 1.2rem 3rem; }
+.evpage .top { display: flex; align-items: center; gap: .8rem; padding-bottom: .8rem; border-bottom: 1px solid var(--e-line); position: sticky; top: -1rem; background: var(--e-bg); padding-top: 1rem; margin-top: -1rem; z-index: 1; }
+.evpage .top h1 { flex: 1; font-size: 1.4rem; font-weight: 300; margin: 0; }
+.evpage .cal-list { max-width: 44rem; }
+
+/* a time picker in the settings on the frame's screen (no native one there) */
+.tpick { display: inline-flex; align-items: center; gap: .4rem; }
+.tpick .stp { display: inline-flex; align-items: center; border: 1px solid var(--e-line); border-radius: .6em; overflow: hidden; }
+.tpick .stp .sb { font: inherit; color: var(--e-fg); background: var(--e-card); border: 0; border-radius: 0; min-height: 2.8rem; min-width: 2.8rem; padding: 0; }
+.tpick .stp .sv { min-width: 2.2em; padding: 0 .4em; text-align: center; font-variant-numeric: tabular-nums; }
