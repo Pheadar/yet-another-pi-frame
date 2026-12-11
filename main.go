@@ -85,6 +85,9 @@ func main() {
 	if err := os.MkdirAll(*data, 0750); err != nil {
 		log.Fatal(err)
 	}
+	if os.Getenv("XDG_CACHE_HOME") == "" { // ddcutil keeps a cache; the home folder is read-only under systemd
+		os.Setenv("XDG_CACHE_HOME", filepath.Join(*data, ".cache"))
+	}
 	cfg, err := loadConfig(*data)
 	if err != nil {
 		log.Fatalf("config: %v", err)
