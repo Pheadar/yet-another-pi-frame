@@ -1,0 +1,45 @@
+# Changelog
+
+Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
+
+## v1.2.0
+
+### Screen
+- "Turn screen off" and the night schedule now turn the screen fully dark. Monitors with DDC/CI use their own power-off, so the monitor's power button wakes them; monitors that ignore it lose the signal instead.
+- Woken at night, the screen stays on for the time you choose, and each touch adds more.
+- A tap on the dark screen only wakes it; it no longer presses what is under the finger.
+
+### Flights
+- Times are now the airports' own local times. A flight already in the air no longer shows "will depart at" a time hours earlier.
+- Times are shown in the frame's time, or marked as the airport's when its timezone differs.
+- A codeshare number (a flight sold by one airline and flown by another) finds the flight that actually operates.
+- When the usual lookup misses the plane, its transponder code finds it.
+- Without a live position, a flight follows its timetable: in the air after departure, landed when due, with an estimated position on the map.
+
+### Settings
+- Bigger text and buttons on the frame's own screen.
+- "Add photos" on the frame itself explains how to send photos from a phone, with a QR code.
+- Settings appear only when their switch is on.
+- Common values are buttons, with "Other…" for anything else. Time per photo can be set in seconds, minutes or hours.
+- Number fields have big − / + buttons instead of tiny arrows.
+- The clock has its own tab.
+- Rarely needed settings are folded under "Advanced".
+- The timezone list shows the likely zones first, plus a search for the rest.
+- The browser's back button now moves between tabs. On phones the tabs fold into one menu.
+- A warning appears when two overlays share a corner.
+- The phone's screen controls have labels under their icons.
+- The two off buttons are now "Turn screen off" and "Turn everything off".
+- Long help texts show their first sentence, with "More" for the rest.
+- A new password is asked for twice.
+- "Sign out" is hidden on the frame itself.
+- The sign-in page shows the frame's name.
+- The list of saved Wi-Fi networks is no longer shown.
+
+## v1.1.0
+
+- The weather overlay and forecast page show the wind: an arrow pointing where it blows, and its speed.
+- New settings: wind on or off, and its unit (m/s, km/h, mph or kn).
+
+## v1.0.0
+
+- First release.

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build and sign a release of the frame (Git Bash or Linux).
 #   deploy/release.sh v1.2.0            → dist/: Pi package + binaries for Linux, Windows, macOS
-#   deploy/release.sh v1.2.0 --publish  → also creates the GitHub release (needs gh)
+#   deploy/release.sh v1.2.0 --publish  → also creates the GitHub release (needs gh); its notes are
+#                                         the "## v1.2.0" section of CHANGELOG.md, which must exist
 # Every file gets two signatures: Ed25519 (.sig, ssh-keygen) and ML-DSA-65 (.mldsa, post-quantum).
 # Keys stay on the maintainer's PC: ~/.ssh/yet-another-pi-frame-release and ~/.ssh/yet-another-pi-frame-release.mldsa.
 set -euo pipefail
@@ -12,6 +13,10 @@ KEY=${FRAME_RELEASE_KEY:-$HOME/.ssh/yet-another-pi-frame-release}
 export FRAME_MLDSA_KEY=${FRAME_MLDSA_KEY:-$HOME/.ssh/yet-another-pi-frame-release.mldsa}
 LD="-s -w -X main.version=$V"
 rm -rf dist && mkdir -p dist/pkg/build
+
+# the release notes: this version's section of CHANGELOG.md (required)
+awk -v v="## $V" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | sed '/./,$!d' > dist/NOTES.md
+[ -s dist/NOTES.md ] || { echo "CHANGELOG.md has no section for $V"; exit 1; }
 
 # the Raspberry Pi package: binary + installer + system files
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$LD" -o dist/pkg/build/frame .
@@ -39,5 +44,5 @@ rm -f dist/.signer*
 (cd dist && sha256sum yet-another-pi-frame-* > SHA256SUMS)
 ls -l dist
 if [ "${2:-}" = --publish ]; then
-  gh release create "$V" dist/* --title "$V" --notes "Yet Another Pi Frame $V"
+  gh release create "$V" dist/* --title "$V" --notes-file dist/NOTES.md
 fi
