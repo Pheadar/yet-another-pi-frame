@@ -98,3 +98,41 @@ func TestSchedule(t *testing.T) {
 		t.Fatal("error should retry in an hour")
 	}
 }
+
+// A codeshare number (TP6453 is TK1759): the operating flight's entry, its plane, and the airports' clocks
+// (Istanbul 13:00 is 10:00 UTC); found by schedule alone, it flies after departure and lands when due
+func TestScheduleCodeshare(t *testing.T) {
+	if _, err := time.LoadLocation("Europe/Istanbul"); err != nil {
+		t.Skip("no time zone data")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[
+			{"flight_date":"2026-12-11","flight_status":"active","flight":{"iata":"TP6453","codeshared":{"flight_iata":"tk1759"}},"aircraft":{"icao24":"4BAACF"},
+			 "departure":{"timezone":"Europe/Istanbul","scheduled":"2026-12-11T13:00:00+00:00"},"arrival":{"timezone":"Europe/Lisbon","scheduled":"2026-12-11T15:10:00+00:00"}}]}`)
+	}))
+	defer srv.Close()
+	schedURL = srv.URL
+	tr := newTracker(nil, nil)
+	s := &FlightStatus{Number: "TP6453", Date: "2026-12-11", State: "waiting"}
+	if !tr.schedule(s, "k") {
+		t.Fatal("codeshare not matched")
+	}
+	sc := s.Sched
+	if sc.Dep != time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC).UnixMilli() || sc.DepOff != 180 || sc.ArrOff != 0 || sc.Hex != "4baacf" || sc.Op != "TK1759" {
+		t.Fatalf("%+v", sc)
+	}
+	s.route = &flightRoute{"THY1759", "Turkish", &Airport{"Istanbul", "IST", 41.26, 28.74}, &Airport{"Lisbon", "LIS", 38.78, -9.14}}
+	dep := time.UnixMilli(sc.Dep)
+	if tr.bySchedule(s, dep.Add(10*time.Minute)) || !tr.bySchedule(s, dep.Add(20*time.Minute)) || s.State != "airborne" {
+		t.Fatalf("by schedule: %s", s.State)
+	}
+	if !tr.bySchedule(s, time.UnixMilli(sc.Arr).Add(11*time.Minute)) || s.State != "landed" {
+		t.Fatalf("landing by schedule: %s", s.State)
+	}
+	// found by its transponder: over Greece heading west is this flight; an inbound leg heading east is not
+	s.State = "waiting"
+	if !tr.onRoute(s, &FlightPos{Lat: 39.5, Lon: 21, Track: 270}, dep) || tr.onRoute(s, &FlightPos{Lat: 39.5, Lon: 21, Track: 90}, dep) ||
+		tr.onRoute(s, &FlightPos{Lat: 39.5, Lon: 21, Track: 270}, dep.Add(-time.Hour)) {
+		t.Fatal("onRoute")
+	}
+}

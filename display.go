@@ -21,17 +21,21 @@ type Display struct {
 	mu        sync.Mutex
 	cfg       *ConfigStore
 	hub       *Hub
-	on        bool
-	level     int
-	soft      int // software brightness the screen applies (100 = none)
+	on        bool // the picture is showing (off: black page, or no signal)
+	signal    bool // HDMI is sending a picture
+	level     int  // the monitor's DDC/CI brightness last set
+	soft      int  // software brightness the screen applies (100 = none)
 	ddc       bool
 	ddcTried  bool
+	asleep    bool // the monitor was put in its own "off" (DDC/CI power mode): the picture still comes, it shows nothing
+	noSleep   bool // the monitor ignores DDC/CI power mode: off means no signal
+	sleptAt   time.Time
 	wakeUntil time.Time
 	manualOff bool
 }
 
 func newDisplay(cfg *ConfigStore, hub *Hub) *Display {
-	return &Display{cfg: cfg, hub: hub, on: true, level: -1, soft: 100} // level -1: the first tick sets the monitor's brightness
+	return &Display{cfg: cfg, hub: hub, on: true, signal: true, level: -1, soft: 100} // level -1: the first tick sets the monitor's brightness
 }
 
 func parseHM(s string) int {
@@ -95,14 +99,41 @@ func levelNow(c Config, t time.Time) int {
 	return max(5, min(100, best))
 }
 
+// Touch: a finger on the screen (it only reaches the frame while the screen shows). It undoes "Turn off
+// screen"; woken at night, each touch keeps it on a while longer.
 func (d *Display) Touch() {
 	d.mu.Lock()
-	c := d.cfg.Get()
-	if !d.on && c.Schedule.TouchWakeMin > 0 {
-		d.wakeUntil = time.Now().Add(time.Duration(c.Schedule.TouchWakeMin) * time.Minute)
+	if d.manualOff {
+		d.manualOff = false
+	} else if !d.wakeUntil.IsZero() || !d.on {
+		d.wakeUntil = time.Now().Add(wakeFor(d.cfg.Get()))
 	}
 	d.mu.Unlock()
 	d.Tick()
+}
+
+// woken: someone turned the monitor back on with its own power button while the frame had it off
+func (d *Display) woken() {
+	d.mu.Lock()
+	if d.manualOff {
+		d.manualOff = false
+	} else {
+		d.wakeUntil = time.Now().Add(wakeFor(d.cfg.Get()))
+	}
+	d.asleep = false
+	d.mu.Unlock()
+	log.Printf("display: woken by its power button")
+	go func() { time.Sleep(3 * time.Second); fixModes() }()
+	d.Tick()
+}
+
+// wakeFor: how long a screen woken at night stays on
+func wakeFor(c Config) time.Duration {
+	m := c.Schedule.TouchWakeMin
+	if m <= 0 {
+		m = 5
+	}
+	return time.Duration(m) * time.Minute
 }
 
 func (d *Display) SetManualOff(off bool) {
@@ -113,10 +144,16 @@ func (d *Display) SetManualOff(off bool) {
 	d.Tick()
 }
 
+// Tick sets the screen for now. "Off" is really off: with DDC/CI the monitor is put in its own off state
+// (the picture keeps coming, so its power button wakes it, and Run notices); without, the signal stops.
+// Either way its touchscreen goes too (this monitor drops it off USB while dark), so a touch cannot wake it.
 func (d *Display) Tick() {
 	c := d.cfg.Get()
 	now := time.Now()
 	d.mu.Lock()
+	if !d.wakeUntil.IsZero() && !now.Before(d.wakeUntil) {
+		d.wakeUntil = time.Time{}
+	}
 	wantOn := !(nightNow(c, now) || d.manualOff) || now.Before(d.wakeUntil)
 	level := levelNow(c, now)
 	if !d.ddcTried && c.Schedule.Method != "software" {
@@ -125,25 +162,79 @@ func (d *Display) Tick() {
 		log.Printf("display: DDC/CI brightness available=%v", d.ddc)
 	}
 	useHW := d.ddc && c.Schedule.Method != "software"
-	changed := wantOn != d.on || level != d.level
+	sleep := useHW && !d.noSleep // off = the monitor's own off, picture kept
+	signal := wantOn || sleep
+	hw := d.level
+	if wantOn {
+		hw = level
+	}
+	changed := wantOn != d.on || hw != d.level
+	goSleep, goWake := sleep && !wantOn && !d.asleep, d.asleep && wantOn
+	if goSleep || goWake {
+		d.asleep, d.sleptAt = goSleep, now
+	}
 	if wantOn != d.on {
-		setPower(wantOn)
+		log.Printf("display: on=%v", wantOn)
 	}
-	if useHW && level != d.level {
-		go exec.Command("ddcutil", "--noverify", "setvcp", "10", strconv.Itoa(level)).Run()
-	}
-	if level != d.level {
+	if hw != d.level {
 		log.Printf("display: brightness %d%% (%s)", level, map[bool]string{true: "DDC/CI", false: "software"}[useHW])
 	}
-	d.on, d.level = wantOn, level
+	oldSignal := d.signal
+	d.on, d.signal, d.level = wantOn, signal, hw
 	d.soft = 100
 	if !useHW {
 		d.soft = level
 	}
 	d.mu.Unlock()
+	if signal != oldSignal {
+		setPower(signal)
+		log.Printf("display: signal %v", signal)
+	}
+	if goWake {
+		ddcPower(true)
+		go func() { time.Sleep(3 * time.Second); fixModes() }() // it may come back without describing itself
+	}
+	if useHW && wantOn && changed {
+		exec.Command("ddcutil", "--noverify", "setvcp", "10", strconv.Itoa(hw)).Run()
+	}
+	if goSleep {
+		ddcPower(false)
+		time.Sleep(3 * time.Second)
+		if on, ok := ddcIsOn(); ok && on { // it ignores the power mode: stop the signal instead
+			log.Printf("display: the monitor ignores DDC/CI power off; turning the signal off instead")
+			d.mu.Lock()
+			d.noSleep, d.asleep, d.signal = true, false, false
+			d.mu.Unlock()
+			setPower(false)
+		}
+	}
 	if changed {
 		d.hub.Broadcast("display", d.State())
 	}
+}
+
+// ddcPower: the monitor's DDC/CI power mode (VCP D6): 1 on, 5 off
+func ddcPower(on bool) {
+	v := "5"
+	if on {
+		v = "1"
+	}
+	if out, err := exec.Command("ddcutil", "--noverify", "setvcp", "d6", v).CombinedOutput(); err != nil {
+		log.Printf("display: ddcutil setvcp d6 %s: %v %s", v, err, strings.TrimSpace(string(out)))
+	}
+}
+
+// ddcIsOn reads the monitor's power mode (ok false: no answer)
+func ddcIsOn() (on, ok bool) {
+	out, err := exec.Command("ddcutil", "--terse", "getvcp", "d6").Output()
+	if err != nil {
+		return false, false
+	}
+	f := strings.Fields(string(out)) // "VCP D6 SNC x01"
+	if len(f) < 4 {
+		return false, false
+	}
+	return f[len(f)-1] == "x01", true
 }
 
 func (d *Display) State() map[string]any {
@@ -171,10 +262,10 @@ func wlCmd(name string, args ...string) *exec.Cmd {
 
 // setPower uses wlr-output-power-management (wlopm) when the compositor has
 // it; cage does not, so it falls back to disabling the outputs (wlr-randr).
-// Measured on the Acer PM161Q T: with no HDMI signal it goes to standby by itself (backlight off) while
-// its touchscreen keeps working and its EDID stays readable: the lowest-power off that still wakes by touch.
-// Its DDC/CI power mode (VCP D6) turns it off harder: touch drops off USB and on waking it reports no EDID
-// (the Pi falls back to 1024x768, stretched), so the frame never uses it.
+// Measured on the Acer PM161Q T: with no HDMI signal it goes to standby by itself (backlight off), and
+// about 15 s later its touchscreen drops off USB until the signal is back (so Tick keeps the signal while a
+// touch must wake it). Its DDC/CI power mode (VCP D6): 4 (standby) is ignored; 5 (off) works, the touchscreen
+// drops the same way, and once it woke without its EDID (1024x768, stretched): fixModes puts the mode back.
 func setPower(on bool) {
 	arg := "--off"
 	if on {
@@ -274,9 +365,20 @@ func (d *Display) Run() {
 			rememberMode(name)
 		}
 	}
-	for {
-		d.Tick()
-		time.Sleep(20 * time.Second)
+	for i := 0; ; i++ {
+		if i%7 == 0 {
+			d.Tick()
+		}
+		time.Sleep(3 * time.Second)
+		// asleep: watch for its power button (the monitor reports itself on again)
+		d.mu.Lock()
+		asleep := d.asleep && time.Since(d.sleptAt) > 10*time.Second // it may take a moment to go off
+		d.mu.Unlock()
+		if asleep {
+			if on, ok := ddcIsOn(); ok && on {
+				d.woken()
+			}
+		}
 	}
 }
 

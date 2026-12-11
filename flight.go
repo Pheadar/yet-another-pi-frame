@@ -130,6 +130,20 @@ type Schedule struct {
 	ArrDelay int    `json:"arr_delay"`
 	Status   string `json:"status"` // scheduled, active, landed, cancelled
 	Checked  int64  `json:"checked"`
+	DepOff   int    `json:"dep_off"` // the airports' clocks, minutes east of UTC (tickets show those times)
+	ArrOff   int    `json:"arr_off"`
+	Hex      string `json:"-"` // the aircraft's transponder (ICAO 24-bit), to find it when its callsign differs
+	Op       string `json:"-"` // the operating flight, when the number asked for is a codeshare
+}
+
+// arrival: the best known time
+func (s *Schedule) arrival() time.Time {
+	for _, t := range []int64{s.ArrEst, s.Arr} {
+		if t > 0 {
+			return time.UnixMilli(t)
+		}
+	}
+	return time.Time{}
 }
 
 // departure: the best known time
@@ -246,7 +260,13 @@ func (t *Tracker) check() bool {
 		}
 		t.mu.Unlock()
 		if needRoute { // known ahead, so the settings can show where it goes
-			if r, err := lookupRoute(s.Number); err == nil {
+			num := s.Number
+			t.mu.Lock()
+			if s.Sched != nil && s.Sched.Op != "" {
+				num = s.Sched.Op
+			}
+			t.mu.Unlock()
+			if r, err := lookupRoute(num); err == nil {
 				t.mu.Lock()
 				s.route, s.Callsign, s.Airline, s.From, s.To = r, r.callsign, r.airline, r.from, r.to
 				t.mu.Unlock()
@@ -269,6 +289,11 @@ func (t *Tracker) check() bool {
 			t.mu.Unlock()
 			if ask && t.schedule(s, key) {
 				changed = true
+				t.mu.Lock()
+				if s.route == nil && s.Sched != nil && s.Sched.Op != "" {
+					s.routeTry = time.Time{} // a codeshare: its route is the operating flight's
+				}
+				t.mu.Unlock()
 			}
 		}
 		t.mu.Lock()
@@ -316,7 +341,21 @@ func (t *Tracker) check() bool {
 		if err != nil {
 			continue // offline: try again
 		}
+		t.mu.Lock()
+		hex := ""
+		if s.Sched != nil {
+			hex = s.Sched.Hex
+		}
+		t.mu.Unlock()
+		if p == nil && hex != "" { // many airlines fly under another callsign (THY5LT for TK1759): find the plane itself
+			if q, err := hexPosition(hex); err == nil && q != nil && t.onRoute(s, q, now) {
+				p = q
+			}
+		}
 		if t.update(s, p) {
+			changed = true
+		}
+		if p == nil && t.bySchedule(s, now) {
 			changed = true
 		}
 	}
@@ -405,6 +444,71 @@ func departingSoon(sc *Schedule, now time.Time) bool {
 	return !d.IsZero() && d.Sub(now) < 30*time.Minute && now.Sub(d) < 3*time.Hour
 }
 
+// onRoute: a plane found by its transponder is this flight (not its previous leg) once departure is near,
+// and it is between the airports heading for the destination
+func (t *Tracker) onRoute(s *FlightStatus, p *FlightPos, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s.route == nil || s.Sched == nil {
+		return false
+	}
+	if d := s.Sched.departure(); d.IsZero() || now.Before(d.Add(-20*time.Minute)) {
+		return false
+	}
+	if s.State == "airborne" {
+		return true
+	}
+	from, to := s.route.from, s.route.to
+	total := distKm(from.Lat, from.Lon, to.Lat, to.Lon)
+	if distKm(p.Lat, p.Lon, from.Lat, from.Lon)+distKm(p.Lat, p.Lon, to.Lat, to.Lon) > total*1.25+50 {
+		return false
+	}
+	if distKm(p.Lat, p.Lon, from.Lat, from.Lon) < 30 {
+		return true // at or just off the departure airport
+	}
+	diff := math.Mod(math.Abs(bearing(p.Lat, p.Lon, to.Lat, to.Lon)-p.Track), 360)
+	return diff < 90 || diff > 270
+}
+
+// bySchedule: not seen by the volunteer networks (no coverage, or another callsign) but the schedule says
+// it left: show it flying (the screen places it by the clock), then landed once it is due; true if changed
+func (t *Tracker) bySchedule(s *FlightStatus, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	sc := s.Sched
+	if sc == nil || s.route == nil {
+		return false
+	}
+	dep, arr := sc.departure(), sc.arrival()
+	switch s.State {
+	case "waiting", "soon":
+		left := sc.DepAct > 0 || sc.Status == "active" || sc.Status == "landed"
+		if dep.IsZero() || now.Before(dep.Add(15*time.Minute)) || !left && now.Before(dep.Add(45*time.Minute)) {
+			return false
+		}
+		if !arr.IsZero() && now.After(arr) {
+			return false // too late to show it flying
+		}
+		s.State = "airborne"
+		s.Path = [][2]float64{{s.route.from.Lat, s.route.from.Lon}}
+		return true
+	case "airborne":
+		if s.Pos == nil && !arr.IsZero() && now.After(arr.Add(10*time.Minute)) {
+			s.State, s.Landed = "landed", arr.UnixMilli()
+			s.Path = append(s.Path, [2]float64{s.route.to.Lat, s.route.to.Lon})
+			return true
+		}
+	}
+	return false
+}
+
+func bearing(lat1, lon1, lat2, lon2 float64) float64 {
+	r := math.Pi / 180
+	y := math.Sin((lon2-lon1)*r) * math.Cos(lat2*r)
+	x := math.Cos(lat1*r)*math.Sin(lat2*r) - math.Sin(lat1*r)*math.Cos(lat2*r)*math.Cos((lon2-lon1)*r)
+	return math.Mod(math.Atan2(y, x)/r+360, 360)
+}
+
 var schedURL = "https://api.aviationstack.com/v1/flights"
 
 const maxLookups = 6 // per flight: the free plan has 100 a month
@@ -426,8 +530,14 @@ func (t *Tracker) schedule(s *FlightStatus, key string) bool {
 			Dep    end    `json:"departure"`
 			Arr    end    `json:"arrival"`
 			Flight struct {
-				IATA string `json:"iata"`
+				IATA       string `json:"iata"`
+				Codeshared *struct {
+					IATA string `json:"flight_iata"`
+				} `json:"codeshared"`
 			} `json:"flight"`
+			Aircraft *struct {
+				Hex string `json:"icao24"`
+			} `json:"aircraft"`
 		} `json:"data"`
 	}
 	err := getJSON(schedURL+"?access_key="+url.QueryEscape(key)+"&flight_iata="+url.QueryEscape(s.Number), &out)
@@ -440,26 +550,57 @@ func (t *Tracker) schedule(s *FlightStatus, key string) bool {
 		return false
 	}
 	// times are the airport's own clock (marked +00:00 whatever the zone): read them in its time zone
+	zone := func(e end) *time.Location {
+		if loc, err := time.LoadLocation(e.Timezone); err == nil && e.Timezone != "" {
+			return loc
+		}
+		return time.UTC
+	}
 	ms := func(e end, v string) int64 {
 		if len(v) < 19 {
 			return 0
 		}
-		loc, err := time.LoadLocation(e.Timezone)
-		if err != nil || e.Timezone == "" {
-			loc = time.UTC
-		}
+		loc := zone(e)
 		at, err := time.ParseInLocation("2006-01-02T15:04:05", v[:19], loc)
 		if err != nil {
 			return 0
 		}
 		return at.UnixMilli()
 	}
-	for _, f := range out.Data {
-		if f.Flight.IATA != s.Number || f.Date != s.Date {
+	// the asked number comes back as the operating flight and as each codeshare of it (TK1759 is also
+	// TP6453, SQ6259…): any of those that is this number on this day; the operating one names the plane
+	best := -1
+	for i, f := range out.Data {
+		if f.Date != s.Date {
 			continue // another day's
 		}
-		s.Sched = &Schedule{ms(f.Dep, f.Dep.Scheduled), ms(f.Dep, f.Dep.Estimated), ms(f.Dep, f.Dep.Actual),
-			ms(f.Arr, f.Arr.Scheduled), ms(f.Arr, f.Arr.Estimated), f.Dep.Delay, f.Arr.Delay, f.Status, now.UnixMilli()}
+		cs := f.Flight.Codeshared
+		op := strings.EqualFold(f.Flight.IATA, s.Number) && cs == nil
+		if op || strings.EqualFold(f.Flight.IATA, s.Number) || cs != nil && strings.EqualFold(cs.IATA, s.Number) {
+			if best < 0 || op {
+				best = i
+			}
+		}
+	}
+	if best >= 0 {
+		f := out.Data[best]
+		off := func(e end, v int64) int {
+			if v == 0 {
+				return 0
+			}
+			_, o := time.UnixMilli(v).In(zone(e)).Zone()
+			return o / 60
+		}
+		dep, arr := ms(f.Dep, f.Dep.Scheduled), ms(f.Arr, f.Arr.Scheduled)
+		s.Sched = &Schedule{dep, ms(f.Dep, f.Dep.Estimated), ms(f.Dep, f.Dep.Actual),
+			arr, ms(f.Arr, f.Arr.Estimated), f.Dep.Delay, f.Arr.Delay, f.Status, now.UnixMilli(),
+			off(f.Dep, dep), off(f.Arr, arr), "", ""}
+		if f.Aircraft != nil {
+			s.Sched.Hex = strings.ToLower(strings.TrimSpace(f.Aircraft.Hex))
+		}
+		if cs := f.Flight.Codeshared; cs != nil && !strings.EqualFold(cs.IATA, s.Number) {
+			s.Sched.Op = strings.ToUpper(cs.IATA) // asked for a codeshare: this is the flight that flies
+		}
 		if f.Status == "cancelled" {
 			s.State = "cancelled"
 		}
@@ -468,8 +609,10 @@ func (t *Tracker) schedule(s *FlightStatus, key string) bool {
 			s.next = d.Add(-90 * time.Minute)
 		case d.Sub(now) > 30*time.Minute:
 			s.next = d.Add(-25 * time.Minute)
+		case d.After(now):
+			s.next = d.Add(20 * time.Minute) // has it left? (not seen: another callsign, or no coverage)
 		default:
-			s.next = now.Add(24 * time.Hour) // the live position takes over
+			s.next = now.Add(45 * time.Minute)
 		}
 		return true
 	}
@@ -541,8 +684,13 @@ func lookupRoute(number string) (*flightRoute, error) {
 
 // livePosition: where the plane with this callsign is now; nil if not seen
 func livePosition(callsign string) (*FlightPos, error) {
+	return adsbQuery([]string{"https://api.adsb.lol/v2/callsign/", "https://opendata.adsb.fi/api/v2/callsign/"}, callsign, callsign)
+}
+
+// adsbQuery asks each network in turn (the next only if one is offline); callsign "" takes any aircraft found
+func adsbQuery(bases []string, key, callsign string) (*FlightPos, error) {
 	var err error
-	for _, base := range []string{"https://api.adsb.lol/v2/callsign/", "https://opendata.adsb.fi/api/v2/callsign/"} {
+	for _, base := range bases {
 		var out struct {
 			Ac []struct {
 				Flight  string          `json:"flight"`
@@ -555,12 +703,12 @@ func livePosition(callsign string) (*FlightPos, error) {
 			} `json:"ac"`
 			Now int64 `json:"now"`
 		}
-		if err = getJSON(base+callsign, &out); err != nil {
+		if err = getJSON(base+key, &out); err != nil {
 			continue
 		}
 		var best *FlightPos
 		for _, a := range out.Ac {
-			if strings.TrimSpace(a.Flight) != callsign || a.Lat == nil || a.Lon == nil || a.SeenPos > 120 {
+			if callsign != "" && strings.TrimSpace(a.Flight) != callsign || a.Lat == nil || a.Lon == nil || a.SeenPos > 120 {
 				continue
 			}
 			alt, _ := strconv.Atoi(string(a.Alt)) // "ground" → 0
@@ -573,6 +721,16 @@ func livePosition(callsign string) (*FlightPos, error) {
 	}
 	return nil, err
 }
+
+// hexPosition: where the plane with this transponder address is now; nil if not seen
+func hexPosition(hex string) (*FlightPos, error) {
+	if !hexRe.MatchString(hex) {
+		return nil, nil
+	}
+	return adsbQuery([]string{"https://api.adsb.lol/v2/hex/", "https://opendata.adsb.fi/api/v2/hex/"}, hex, "")
+}
+
+var hexRe = regexp.MustCompile(`^[0-9a-f]{6}$`)
 
 // ---------- map tiles (OpenStreetMap), kept on disk: a flight needs a few dozen ----------
 func (a *App) tile(w http.ResponseWriter, r *http.Request) {

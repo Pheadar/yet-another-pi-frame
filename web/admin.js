@@ -44,10 +44,12 @@ const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg
 const icons = (root = document) => root.querySelectorAll('[data-ic]').forEach(e => e.innerHTML = ic(e.dataset.ic));
 
 // ---------- language and theme ----------
-const frameName = () => cfg?.name || tr('defaultName');
+let bootName = ''; // before signing in: the name the frame gave with /api/setup
+const frameName = () => cfg?.name || bootName || tr('defaultName');
 function applyLang(l) {
-  setLang(l, cfg?.name);
+  setLang(l, cfg?.name || bootName);
   translatePage();
+  brief();
   $('#brandName').textContent = frameName();
   document.title = frameName() + ' · ' + tr('settings');
   $('#resetConfirm').placeholder = tr('reset.type', { phrase: tr('reset.phrase') });
@@ -56,16 +58,22 @@ function applyLang(l) {
 function applyTheme(t) { document.documentElement.dataset.theme = t || 'auto'; }
 
 // ---------- tabs ----------
-const TABS = ['photos', 'show', 'overlays', 'weather', 'calendar', 'flights', 'schedule', 'network', 'system'];
+const TABS = ['photos', 'show', 'overlays', 'clock', 'weather', 'calendar', 'flights', 'schedule', 'network', 'system'];
 let tab = 'photos';
+// a tab changes the address (#weather…), so the browser's back button returns to the previous one.
+// On a phone the list folds into one button showing the open tab.
 function renderTabs() {
-  $('#tabs').replaceChildren(...TABS.map((id, i) => el('button', { onclick: () => openTab(id), className: id === tab ? 'on' : '', dataset: { t: id } },
+  const menu = el('button', { type: 'button', className: 'menu', onclick: () => $('#tabs').classList.toggle('open') }, el('span', { className: 'grow', textContent: tr('tab.' + tab) }));
+  $('#tabs').replaceChildren(menu, ...TABS.map((id, i) => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
+    className: id === tab ? 'on' : '', dataset: { t: id } },
     el('span', { className: 'n mono', textContent: String(i + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) }))));
 }
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (cfg && TABS.includes(h) && h !== tab) openTab(h); });
 function openTab(id) {
   tab = id;
   document.querySelectorAll('[data-tab]').forEach(s => s.hidden = s.dataset.tab !== id);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === id));
+  const m = $('#tabs .menu span'); if (m) m.textContent = tr('tab.' + id);
   history.replaceState(null, '', location.pathname + location.search + '#' + id);
   ({ photos: loadPhotos, network: loadNetwork, system: loadSystem })[id]?.()?.catch?.(() => {});
   scrollTo({ top: 0 });
@@ -82,31 +90,51 @@ $('#loginForm').onsubmit = async e => {
 // ---------- settings forms (schema-driven, auto-save) ----------
 // [path, label key, type, options, hint key]; select options are [value, label key] ('=text' is shown as is)
 const POS = [['top-left', 'pos.tl'], ['top-right', 'pos.tr'], ['bottom-left', 'pos.bl'], ['bottom-right', 'pos.br']];
+// a field shown only while every given setting is on (or, with a function, true)
+const when = (...ps) => () => ps.every(p => typeof p === 'function' ? p() : getP(tgt(), p));
 const overlay = (p, what) => [
   [p + '.enabled', what, 'bool'],
-  [p + '.position', 'f.position', 'select', POS],
-  [p + '.size', 'f.size', 'range', [0.5, 2.5, 0.1]],
-  [p + '.opacity', 'f.opacity', 'range', [0.2, 1, 0.05]],
+  [p + '.position', 'f.position', 'select', POS, null, when(p + '.enabled')],
+  [p + '.size', 'f.size', 'range', [0.5, 2.5, 0.1], null, when(p + '.enabled')],
+  [p + '.opacity', 'f.opacity', 'range', [0.2, 1, 0.05], null, when(p + '.enabled')],
 ];
 const zones = () => (Intl.supportedValuesOf?.('timeZone') || []).map(z => [z, '=' + z.replace(/_/g, ' ')]);
+const secs = s => s < 60 ? s + ' s' : s % 3600 === 0 ? s / 3600 + ' h' : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : s / 60 + ' min';
+// a length of time in seconds, typed (or − / +) in seconds, minutes or hours
+const UNITS = [[1, 'u.sec', 3, 3600], [60, 'u.min', 1, 1440], [3600, 'u.hours', 1, 24]];
+function durBox(v, set) {
+  let u = UNITS.findLast(([m]) => v >= m && v % m === 0) || UNITS[0];
+  const box = el('div', { className: 'row' });
+  const draw = () => {
+    const n = Math.max(u[2], Math.min(u[3], Math.round(v / u[0])));
+    const us = el('select', { onchange: e => { u = UNITS.find(x => String(x[0]) === e.target.value); v = Math.max(u[2], Math.min(u[3], n)) * u[0]; set(v); draw(); } },
+      ...UNITS.map(x => el('option', { value: String(x[0]), textContent: tr(x[1]), selected: x === u })));
+    box.replaceChildren(numBox(n, u[2], u[3], '', x => { v = x * u[0]; set(v); }), us);
+  };
+  draw();
+  return box;
+}
+const named = m => v => tr(m[v]);
+// preset choices ('preset'): v values, fmt label, and the range and unit of "Other…"
 const FORMS = {
   formShow: [
-    ['slideshow.interval_sec', 'f.interval', 'number', [3, 3600]],
+    ['slideshow.interval_sec', 'f.interval', 'preset', { v: [10, 30, 60, 300, 900, 1800, 3600], fmt: secs, other: durBox }],
     ['slideshow.transition', 'f.transition', 'select', [['fade', 'o.fade'], ['none', 'o.none']]],
-    ['slideshow.transition_ms', 'f.transitionMs', 'number', [0, 10000]],
+    ['slideshow.transition_ms', 'f.transitionLen', 'preset', { v: [500, 1500, 3000], fmt: named({ 500: 'o.fast', 1500: 'o.normal', 3000: 'o.slow' }), min: 0, max: 10000, unit: 'ms' },
+      null, () => tgt().slideshow.transition !== 'none'],
     ['slideshow.order', 'f.order', 'select', [['shuffle', 'o.shuffle'], ['date', 'o.byDate'], ['name', 'o.byName']]],
     ['slideshow.fit', 'f.fit', 'select', [['contain', 'o.contain'], ['cover', 'o.cover']]],
     ['slideshow.background', 'f.background', 'select', [['blur', 'o.blur'], ['black', 'o.black']]],
     ['slideshow.albums', 'f.albums', 'albums', null, 'h.albums'],
     ['#', 'sec.pair'],
     ['slideshow.pair_portrait', 'f.pairPortrait', 'bool', null, 'h.pairPortrait'],
-    ['slideshow.pair_chance', 'f.pairChance', 'number', [0, 100], 'h.pairChance'],
+    ['slideshow.pair_chance', 'f.pairChance', 'pct', [10, 100, 10, 50], 'h.pairChance', when('slideshow.pair_portrait')],
     ['#', 'sec.swipe'],
     ['slideshow.swipe_up', 'f.swipeUp', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['none', 'o.nothing']], 'h.swipe'],
     ['slideshow.swipe_down', 'f.swipeDown', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['none', 'o.nothing']]],
     ['#', 'sec.photoDate'],
     ['slideshow.show_date', 'f.photoDate', 'bool'],
-    ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']]],
+    ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']], null, when('slideshow.show_date')],
   ],
   formOverlays: [
     ['#', 'sec.look'],
@@ -114,17 +142,18 @@ const FORMS = {
     ['overlays.style', 'f.textStyle', 'select', [['shadow', 'o.shadow'], ['outline', 'o.outline'], ['box', 'o.box'], ['none', 'o.nothing']]],
     ['overlays.shift', 'f.shift', 'bool', null, 'h.shift'],
     ['overlays.swap', 'f.swap', 'bool', null, 'h.swap'],
-    ['overlays.swap_min', 'f.swapMin', 'number', [15, 180]],
-    ['overlays.swap_max', 'f.swapMax', 'number', [15, 180]],
-    ['#', 'sec.clock'],
+    ['overlays.swap_min', 'f.swapEvery', 'swaprange', null, null, when('overlays.swap')],
+  ],
+  formClock: [
     ...overlay('clock', 'f.showClock'),
-    ['clock.hour12', 'f.hourFormat', 'select', [[false, 'o.h24'], [true, 'o.h12']]],
-    ['clock.show_date', 'f.showDate', 'bool'],
-    ['clock.date_style', 'f.dateStyle', 'select', [['long', 'o.dateLong'], ['short', 'o.dateShort'], ['numeric', 'o.dateNumeric']]],
-    ['clock.weekday', 'f.weekday', 'bool'],
-    ['clock.year', 'f.year', 'bool'],
-    ['clock.capitalize', 'f.capitalize', 'bool', null, 'h.capitalize'],
-    ['clock.timezone', 'f.clockZone', 'select', () => [['', 'o.frameZone'], ...zones()], 'h.clockZone'],
+    ['clock.hour12', 'f.hourFormat', 'select', [[false, 'o.h24'], [true, 'o.h12']], null, when('clock.enabled')],
+    ['clock.show_date', 'f.showDate', 'bool', null, null, when('clock.enabled')],
+    ['clock.date_style', 'f.dateStyle', 'select', [['long', 'o.dateLong'], ['short', 'o.dateShort'], ['numeric', 'o.dateNumeric']], null, when('clock.enabled', 'clock.show_date')],
+    ['clock.weekday', 'f.weekday', 'bool', null, null, when('clock.enabled', 'clock.show_date')],
+    ['clock.year', 'f.year', 'bool', null, null, when('clock.enabled', 'clock.show_date')],
+    ['#adv'],
+    ['clock.capitalize', 'f.capitalize', 'bool', null, 'h.capitalize', when('clock.enabled', 'clock.show_date')],
+    ['clock.timezone', 'f.clockZone', 'zone', null, 'h.clockZone', when('clock.enabled')],
   ],
   formWeather: [
     ...overlay('weather', 'f.showWeather'),
@@ -142,8 +171,9 @@ const FORMS = {
   ],
   formCalendar: [
     ...overlay('calendar', 'f.showCal'),
-    ['calendar.count', 'f.calCount', 'number', [1, 6]],
-    ['calendar.days', 'f.calDays', 'number', [1, 400], 'h.calDays'],
+    ['calendar.count', 'f.calCount', 'preset', { v: [1, 2, 3, 4, 5, 6], fmt: String }, null, when('calendar.enabled')],
+    ['calendar.days', 'f.calDays', 'preset', { v: [7, 14, 30, 91, 365], fmt: named({ 7: 'o.week', 14: 'o.2weeks', 30: 'o.month', 91: 'o.3months', 365: 'o.year' }),
+      min: 1, max: 400, unit: 'u.days' }, 'h.calDays', when('calendar.enabled')],
     ['calendar.flights', 'f.calFlights', 'bool', null, 'h.calFlights'],
     ['#', 'f.events'],
     ['#events', 'f.eventList', 'evbtn', null, 'h.events'],
@@ -156,31 +186,40 @@ const FORMS = {
   ],
   formSchedule: [
     ['schedule.night_enabled', 'f.night', 'bool'],
-    ['schedule.night_off', 'f.nightOff', 'time'], ['schedule.night_on', 'f.nightOn', 'time'],
-    ['schedule.night_days', 'f.days', 'days', null, 'h.days'],
-    ['schedule.touch_wake_min', 'f.touchWake', 'number', [0, 120], 'h.touchWake'],
+    ['schedule.night_off', 'f.nightOff', 'time', null, null, when('schedule.night_enabled')],
+    ['schedule.night_on', 'f.nightOn', 'time', null, null, when('schedule.night_enabled')],
+    ['schedule.night_days', 'f.days', 'days', null, 'h.days', when('schedule.night_enabled')],
+    ['schedule.touch_wake_min', 'f.touchWake', 'preset', { v: [2, 5, 10, 30, 60], fmt: m => m + ' min', min: 1, max: 120, unit: 'min' }, 'h.touchWake'],
     ['schedule.sun_follow', 'f.sunFollow', 'bool', null, 'h.sunFollow'],
     ['schedule.sun_max', 'f.sunMax', 'pct', [5, 100, 5, 100], null, () => tgt().schedule.sun_follow],
     ['schedule.sun_min', 'f.sunMin', 'pct', [5, 100, 5, 30], 'h.sunMin', () => tgt().schedule.sun_follow],
     ['schedule.brightness', 'f.brightness', 'points', null, null, () => !tgt().schedule.sun_follow],
+    ['#adv'],
     ['schedule.method', 'f.method', 'select', [['auto', 'o.auto'], ['hardware', 'o.ddc'], ['software', 'o.software']]],
   ],
   formSystem: [
     ['system.language', 'f.language', 'select', LANGS.map(l => [l, '=' + LANG_NAMES[l]])],
     ['name', 'f.name', 'text', () => tr('defaultName'), 'h.name'],
     ['system.theme', 'f.theme', 'select', [['auto', 'o.themeAuto'], ['light', 'o.light'], ['dark', 'o.dark']], 'h.theme'],
-    ['#tz', 'f.systemZone', 'systz', null, 'h.systemZone'],
     ['greeting', 'f.greeting', 'text', () => tr('hello'), 'h.greeting'],
     ['greet_on_boot', 'f.greetOnBoot', 'bool', null, 'h.greetOnBoot'],
+    ['#adv'],
+    ['#tz', 'f.systemZone', 'systz', null, 'h.systemZone'],
   ],
 };
+// overlays that would share a corner (the screen stacks them): named under each one's position
+const CORNER = { clock: 'tab.clock', weather: 'tab.weather', calendar: 'tab.calendar' };
+function sharing(path) {
+  const o = tgt(), k = path.split('.')[0], at = getP(o, path);
+  return Object.keys(CORNER).filter(x => x !== k && (o[x] || cfg[x])?.enabled && (o[x] || cfg[x]).position === at).map(x => tr(CORNER[x]));
+}
 const label = k => k.startsWith('=') ? k.slice(1) : tr(k);
 const getP = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
 const setP = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
 // settings for: this frame (target '') or an independent screen, which has its own look.
 // A screen's look is shown with the same paths as the frame's settings (language and theme under system)
 let target = '', look = null;
-const PER_SCREEN = ['formShow', 'formOverlays', 'formWeather', 'formSchedule', 'formSystem'];
+const PER_SCREEN = ['formShow', 'formOverlays', 'formClock', 'formWeather', 'formSchedule', 'formSystem'];
 const NOT_PER_SCREEN = new Set(['name', '#tz', 'greeting', 'greet_on_boot', 'schedule.method']);
 const indepScreens = () => (cfg.screens || []).filter(s => s.independent && s.look);
 function setTarget(id) {
@@ -216,13 +255,22 @@ function control([path, , type, opt]) {
     if (target) save(); // another screen's look: not this page's
     else if (path === 'system.language' || path === 'name') save(() => applyLang(cfg.system.language));
     else if (path === 'system.theme') { applyTheme(x); save(); }
-    else if (path === 'schedule.sun_follow') { save(); renderForms(); }
     else save();
+    if ((type === 'bool' || type === 'select') && path !== 'system.language') renderForms(); // fields that depend on it appear or go
   };
   if (typeof opt === 'function') opt = opt();
   switch (type) {
     case 'bool': return el('input', { type: 'checkbox', className: 'sw', checked: !!v, onchange: e => set(e.target.checked) });
-    case 'number': return el('input', { type: 'number', min: opt[0], max: opt[1], value: v, inputMode: 'numeric', onchange: e => set(+e.target.value) });
+    case 'preset': return presetInput(v, opt, set);
+    case 'swaprange': { // "every 30–60 min": both ends at once
+      const ov = o.overlays, same = (a, b) => a[0] === b[0] && a[1] === b[1];
+      const put = ([a, b]) => { ov.swap_min = Math.min(a, b); ov.swap_max = Math.max(a, b); save(); };
+      return presetInput([ov.swap_min, ov.swap_max], { v: [[15, 30], [30, 60], [60, 120], [120, 180]], fmt: ([a, b]) => `${a}–${b} min`, same,
+        other: (cur, put2) => el('div', { className: 'row' },
+          numBox(cur[0], 15, 180, 'min', x => put2([x, Math.max(x, ov.swap_max)])), el('span', { textContent: '–' }),
+          numBox(cur[1], 15, 180, 'min', x => put2([Math.min(ov.swap_min, x), x]))) }, put);
+    }
+    case 'zone': return zonePick(v || '', set, [['', 'o.frameZone']]).el;
     case 'text': return el('input', { value: v ?? '', placeholder: opt || '', onchange: e => set(e.target.value.trim()) });
     case 'time': return timeInput(v, set);
     case 'pct': return rangeInput(v || opt[3], opt[0], opt[1], opt[2], x => x + '%', set);
@@ -233,15 +281,9 @@ function control([path, , type, opt]) {
       return s;
     }
     case 'systz': {
-      const s = el('select', { onchange: async e => { try { await api('/api/access/timezone', { timezone: e.target.value }); toast(tr('saved')); } catch (err) { toast(err.message); } } });
-      const fill = cur => {
-        const list = zones();
-        if (cur && !list.some(z => z[0] === cur)) list.unshift([cur, '=' + cur]);
-        s.replaceChildren(...list.map(([k, l]) => el('option', { value: k, textContent: label(l), selected: k === cur })));
-      };
-      fill(access?.timezone || '');
-      if (!access) loadAccess().then(a => fill(a?.timezone || ''));
-      return s;
+      const z = zonePick(access?.timezone || '', async tz => { try { await api('/api/access/timezone', { timezone: tz }); toast(tr('saved')); } catch (err) { toast(err.message); } });
+      if (!access) loadAccess().then(a => z.fill(a?.timezone || ''));
+      return z.el;
     }
     case 'albums': case 'days': {
       const items = type === 'days' ? T.daysShort.map((d, i) => [i, cap(d)]) : albums.map(a => [a.name, `${a.name} (${a.count})`]);
@@ -265,7 +307,7 @@ function control([path, , type, opt]) {
       return d;
     }
     case 'places': {
-      const d = el('div', { className: 'pts' }), v = getP(o, path) || [];
+      const d = el('div', { className: 'pts places' }), v = getP(o, path) || [];
       setP(o, path, v);
       const draw = () => {
         d.replaceChildren(...v.map((p, i) => el('div', { className: 'row' }, el('span', { className: 'grow', textContent: p.name }),
@@ -309,6 +351,55 @@ function rangeInput(v, min, max, step, fmt, set) {
     if (n !== x) { x = n; set(x); }
   }, () => fmt(x)));
 }
+// a few common choices as buttons, and "Other…" for any value in range (when the field has one)
+function presetInput(v, { v: list, fmt, min, max, unit, same = (a, b) => a === b, other }, set) {
+  const d = el('div', { className: 'chips' });
+  let custom = !list.some(x => same(x, v));
+  const pick = x => { v = x; set(x); };
+  const draw = () => {
+    d.replaceChildren(...list.map(x => el('button', { type: 'button', className: 'chipb' + (!custom && same(x, v) ? ' on' : ''),
+      textContent: fmt(x), onclick: () => { custom = false; pick(x); draw(); } })));
+    if (max === undefined && !other) return;
+    d.append(el('button', { type: 'button', className: 'chipb' + (custom ? ' on' : ''), textContent: tr('o.other'), onclick: () => { custom = true; draw(); } }));
+    if (custom) d.append(other ? other(v, x => { pick(x); }) : numBox(v, min, max, unit, pick));
+  };
+  draw();
+  return d;
+}
+// a number with its unit: typed on a phone, − / + on the frame's screen
+function numBox(v, min, max, unit, set) {
+  const u = unit?.includes('.') ? tr(unit) : unit || '';
+  if (onScreen) return rangeInput(v, min, max, max >= 5000 ? 100 : max >= 1000 ? 5 : 1, x => (x + ' ' + u).trim(), set);
+  let x = +v;
+  const clamp = n => Math.min(max, Math.max(min, Math.round(n) || min));
+  const put = n => { n = clamp(n); inp.value = n; if (n !== x) { x = n; set(x); } };
+  const inp = el('input', { inputMode: 'numeric', value: x, className: 'numv', onchange: e => put(+e.target.value) });
+  const btn = (d, t) => el('button', { type: 'button', className: 'ghost nb', textContent: t, onclick: () => put(x + d) });
+  return el('div', { className: 'num' }, btn(-1, '−'), inp, btn(1, '+'), u ? el('span', { className: 'small', textContent: u }) : null); // big − / +: no tiny arrows
+}
+// a time zone: the likely ones first; "Search…" finds any of the ~400 others by typing part of the name
+const NEAR_ZONES = ['Europe/Lisbon', 'Atlantic/Madeira', 'Atlantic/Azores', 'Europe/Bucharest', 'Europe/London', 'Europe/Madrid', 'Europe/Paris', 'UTC'];
+function zonePick(cur, set, first = []) {
+  const MORE = '\u0001more', zl = z => z.replace(/_/g, ' ');
+  const s = el('select', { onchange: e => e.target.value === MORE ? find() : (cur = e.target.value, set(cur)) });
+  const q = el('input', { placeholder: tr('tz.search'), hidden: true, autocomplete: 'off', spellcheck: false });
+  const res = el('div', { className: 'results', hidden: true });
+  const fill = c => {
+    cur = c;
+    const top = [...new Set([c, ...NEAR_ZONES])].filter(z => z && !first.some(f => f[0] === z)).map(z => [z, '=' + zl(z)]);
+    s.replaceChildren(...[...first, ...top].map(([k, l]) => el('option', { value: k, textContent: label(l), selected: k === c })), el('option', { value: MORE, textContent: tr('tz.more') }));
+  };
+  const find = () => { s.value = cur; q.hidden = false; q.value = ''; q.focus(); res.hidden = true; };
+  q.oninput = () => {
+    const t = q.value.trim().toLowerCase().replace(/\s+/g, ' ');
+    const hits = t ? zones().map(z => z[0]).filter(z => zl(z).toLowerCase().includes(t)).slice(0, 8) : [];
+    res.replaceChildren(...(hits.length ? hits.map(z => el('button', { type: 'button', className: 'ghost', textContent: zl(z),
+      onclick: () => { fill(z); set(z); q.hidden = res.hidden = true; } })) : [el('p', { className: 'small', textContent: tr('place.none') })]));
+    res.hidden = !t;
+  };
+  fill(cur);
+  return { el: el('div', { className: 'place' }, s, q, res), fill };
+}
 function timeInput(v, set) {
   if (!onScreen) return el('input', { type: 'time', value: v, onchange: e => set(e.target.value) });
   const f = EV.timeField(v || '00:00', set);
@@ -343,7 +434,7 @@ function flightList(o, path) {
     const s = st.find(x => x.id === f.id);
     if (!s) return '';
     const sc = s.sched, dep = sc && (sc.dep_act || sc.dep_est || sc.dep);
-    return [dep && s.state !== 'landed' && tr('fl.sched', { t: hm(dep) }), sc?.dep_delay > 0 && tr('fl.delay', { n: sc.dep_delay }),
+    return [dep && s.state !== 'landed' && tr('fl.sched', { t: EV.airport(dep, sc.dep_off) }), sc?.dep_delay > 0 && tr('fl.delay', { n: sc.dep_delay }),
       tr('fl.' + s.state, { t: s.landed ? hm(s.landed) : '' })].filter(Boolean).join(' · ');
   };
   const route = f => { const s = st.find(x => x.id === f.id); return s?.from && s?.to ? `${s.from.iata || s.from.name} → ${s.to.iata || s.to.name}` : ''; };
@@ -414,15 +505,36 @@ function renderForms() {
     box.replaceChildren();
     if (many && per) box.append(targetPicker());
     if (target && !per) { box.append(el('p', { className: 'small', textContent: tr('for.frameOnly') })); continue; }
+    let into = box; // after '#adv': inside a folded "Advanced" section
     for (const f of fields) {
       if (target && NOT_PER_SCREEN.has(f[0])) continue;
-      if (f[0] === '#') { box.append(el('h2', { textContent: tr(f[1]) })); continue; }
+      if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]) })); continue; }
+      if (f[0] === '#adv') {
+        const d = el('details', { className: 'adv', open: !!advOpen[id], ontoggle: () => advOpen[id] = d.open }, el('summary', { textContent: tr('adv') }));
+        box.append(d); into = d; continue;
+      }
       if (f[5] && !f[5]()) continue; // shown only with another setting
       const row = el('div', { className: 'field' }, el('label', { textContent: tr(f[1]) }), el('div', {}, control(f)));
       if (f[4]) row.append(el('div', { className: 'hint', textContent: tr(f[4]) }));
-      box.append(row);
+      const near = /^(clock|weather|calendar)\.position$/.test(f[0]) ? sharing(f[0]) : [];
+      if (near.length) row.append(el('div', { className: 'hint warn', textContent: tr('h.shared', { w: near.join(', ') }) }));
+      into.append(row);
     }
+    box.querySelectorAll('details.adv').forEach(d => d.childElementCount < 2 && d.remove()); // nothing advanced to show
   }
+  brief();
+}
+const advOpen = {};
+// a long help text shows its first sentence; "More" shows the rest
+function brief(root = document) {
+  root.querySelectorAll('.hint, p.small[data-t]').forEach(h => {
+    const t = h.textContent;
+    if (h.querySelector('.more') || h.dataset.open === t || t.length < 110) return;
+    const i = t.search(/[.!?](\s|$)/);
+    if (i < 0 || i > t.length - 25) return;
+    h.replaceChildren(t.slice(0, i + 1) + ' ', el('button', { type: 'button', className: 'more', textContent: tr('more'),
+      onclick: () => { h.dataset.open = t; h.textContent = t; } }));
+  });
 }
 
 // ---------- lists on the frame's screen ----------
@@ -549,7 +661,6 @@ async function loadWifi() {
   if ($('[data-tab=network]').hidden) return;
   const w = await api('/api/wifi');
   $('#wifiNow').replaceChildren(...wifiNow(w));
-  $('#wifiSaved').textContent = w.saved?.length ? tr('wifi.saved') + ' ' + w.saved.join(', ') : '';
   $('#wifiErr').textContent = w.busy ? tr('connecting') : errText(w.error || '');
   loadWifi.t = setTimeout(loadWifi, w.busy ? 2000 : 10000);
 }
@@ -646,6 +757,20 @@ async function loadOpen() {
   return s;
 }
 
+// "Add photos" on the frame's own screen: its browser cannot pick files, so it shows how to send them
+// from a phone or computer (a code for the camera, and the address)
+async function addElsewhere() {
+  let url = '';
+  try { const s = await api('/api/system'); url = (s.urls[1] || s.urls[0]) + '/admin'; } catch { }
+  const box = el('div', { className: 'ask' }, el('div', { className: 'away' },
+    el('h3', { textContent: tr('photos.awayTitle') }),
+    el('p', { textContent: tr('photos.awayHow') }),
+    url && el('div', { className: 'row' }, el('img', { className: 'qr', src: '/api/qr?text=' + encodeURIComponent(url), alt: '' }), el('b', { className: 'mono', textContent: url })),
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: tr('continue'), onclick: () => box.remove() }))));
+  box.onclick = e => e.target === box && box.remove();
+  document.body.append(box);
+}
+
 // ---------- system ----------
 async function loadSystem() {
   const s = await api('/api/system');
@@ -655,7 +780,8 @@ async function loadSystem() {
   loadBackups();
 }
 $('#pwSave').onclick = async () => {
-  try { await api('/api/password', { current: $('#pwCur').value, new: $('#pwNew').value }); $('#pwMsg').textContent = tr('pw.changed'); $('#pwCur').value = $('#pwNew').value = ''; }
+  if ($('#pwNew').value !== $('#pwNew2').value) { $('#pwMsg').textContent = tr('pw.mismatch'); return; }
+  try { await api('/api/password', { current: $('#pwCur').value, new: $('#pwNew').value }); $('#pwMsg').textContent = tr('pw.changed'); $('#pwCur').value = $('#pwNew').value = $('#pwNew2').value = ''; }
   catch (e) { $('#pwMsg').textContent = e.message; }
 };
 async function loadBackups() {
@@ -850,14 +976,17 @@ async function start() {
   icons();
   if (new URLSearchParams(location.search).has('back')) { $('#back').hidden = false; $('#back').onclick = toScreen; } // from another screen
   if (onScreen) {
-    document.body.classList.add('screen');
+    document.body.classList.add('screen'); document.documentElement.classList.add('screen'); // bigger: rem follows <html>
     framePointer();
     screenSelects();
     $('#back').hidden = false; $('#back').onclick = toScreen;
+    $('#logout').hidden = true; // nobody signs out of the screen itself
+    $('#upFiles').closest('label').addEventListener('click', e => { e.preventDefault(); addElsewhere(); }); // no file picker here
     attachOSK($('#osk'), window, t => scrollBy({ top: t.getBoundingClientRect().top - innerHeight * 0.22, behavior: 'smooth' }));
   }
   let s;
   try { s = await (await fetch('/api/setup')).json(); } catch { s = { needed: false, language: 'en' }; }
+  bootName = s.name || '';
   applyLang(s.language);
   if (s.needed) {
     if (onScreen) { $('#back').hidden = true; W.online = (await api('/api/wifi').catch(() => ({ online: true }))).online; }
