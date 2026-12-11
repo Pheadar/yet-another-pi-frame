@@ -2,7 +2,7 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
-## Unreleased
+## v1.2.1
 
 ### Flights
 - The landing estimate no longer runs hours late early in a long flight: while a jet is still climbing it uses the timetable, or a cruise speed, instead of the slow climb speed, and it allows for the descent.
