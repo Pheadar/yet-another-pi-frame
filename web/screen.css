@@ -82,7 +82,7 @@ body.light #fTiles img { filter: saturate(.6); }
 #fSvg .flown { fill: none; stroke: #ffb35c; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
 #fSvg .apt { fill: currentColor; } #fSvg text { fill: currentColor; font: 500 calc(var(--u)*1.6) "Frame Sans", sans-serif; paint-order: stroke; stroke: rgba(0,0,0,.6); stroke-width: 3px; }
 body.light #fSvg text { stroke: rgba(255,255,255,.8); }
-#fSvg .plane { fill: #ffb35c; stroke: #000; stroke-width: .6; }
+#fSvg .plane { fill: #ffb35c; stroke: #000; stroke-width: .8; paint-order: stroke; filter: drop-shadow(0 0 4px rgba(0,0,0,.9)); }
 #fAttr { position: absolute; right: calc(var(--u)*.8); top: calc(var(--u)*.6); font-size: .55em; opacity: .55; }
 #fBack { position: absolute; top: calc(var(--u)*2); left: calc(var(--u)*2); color: inherit; background: rgba(0,0,0,.55); }
 body.light #fBack { background: rgba(255,255,255,.75); }
