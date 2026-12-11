@@ -20,11 +20,11 @@
   <div class="brand"><span class="mark" aria-hidden="true"></span><b id="brandName"></b></div>
   <span id="saveState" class="mono small"></span>
   <div id="remote" class="seg" data-tt="remote.title" hidden>
-    <button data-r="prev" data-tt="remote.prev"><i data-ic="prev"></i></button>
-    <button data-r="pause" data-tt="remote.pause"><i data-ic="pause"></i></button>
-    <button data-r="next" data-tt="remote.next"><i data-ic="next"></i></button>
-    <button data-r="on" data-tt="remote.on"><i data-ic="sun"></i></button>
-    <button data-r="off" data-tt="remote.off"><i data-ic="moon"></i></button>
+    <button data-r="prev" data-tt="remote.prev"><i data-ic="prev"></i><span data-t="remote.prevS"></span></button>
+    <button data-r="pause" data-tt="remote.pause"><i data-ic="pause"></i><span data-t="remote.pauseS"></span></button>
+    <button data-r="next" data-tt="remote.next"><i data-ic="next"></i><span data-t="remote.nextS"></span></button>
+    <button data-r="on" data-tt="remote.on"><i data-ic="sun"></i><span data-t="remote.onS"></span></button>
+    <button data-r="off" data-tt="remote.off"><i data-ic="moon"></i><span data-t="remote.offS"></span></button>
     <button id="mirrorBtn" data-tt="remote.mirror"><i data-ic="eye"></i><span data-t="remote.view"></span></button>
   </div>
 </header>
@@ -79,6 +79,7 @@
 
   <section data-tab="show"><h1 class="pt" data-t="tab.show"></h1><div class="group form" id="formShow"></div></section>
   <section data-tab="overlays"><h1 class="pt" data-t="tab.overlays"></h1><div class="group form" id="formOverlays"></div></section>
+  <section data-tab="clock"><h1 class="pt" data-t="tab.clock"></h1><div class="group form" id="formClock"></div></section>
   <section data-tab="weather"><h1 class="pt" data-t="tab.weather"></h1><div class="group form" id="formWeather"></div></section>
   <section data-tab="calendar"><h1 class="pt" data-t="tab.calendar"></h1><div class="group form" id="formCalendar"></div></section>
   <section data-tab="flights"><h1 class="pt" data-t="tab.flights"></h1><div class="group form" id="formFlights"></div></section>
@@ -89,7 +90,6 @@
     <div class="group">
       <h2 data-t="wifi.title"></h2>
       <div id="wifiNow"></div>
-      <p id="wifiSaved" class="small"></p>
       <div class="row"><button id="wifiScan" class="ghost" data-t="wifi.scan"></button></div>
       <ul class="list" id="wifiList"></ul>
       <p class="err" id="wifiErr"></p>
@@ -99,7 +99,9 @@
       <p class="small" id="accessVia"></p>
       <div class="field"><label for="accLan" data-t="access.lan"></label><div><input type="checkbox" class="sw" id="accLan"></div><div class="hint" data-t="access.lanHint"></div></div>
       <div class="field"><label data-t="access.tailscale"></label><div id="tsBox"></div><div class="hint" data-t="access.tailscaleHint"></div></div>
+      <details class="adv"><summary data-t="adv"></summary>
       <div class="field"><label for="accSsh" data-t="access.ssh"></label><div><input type="checkbox" class="sw" id="accSsh"><span id="sshState" class="small mono"></span></div><div class="hint" data-t="access.sshHint"></div></div>
+      </details>
     </div>
     <div class="group">
       <h2 data-t="scr.title"></h2>
@@ -119,10 +121,11 @@
     <div class="group form" id="formSystem"></div>
     <div class="group">
       <h2 data-t="pw.title"></h2>
-      <div class="row">
+      <div class="stack pw">
         <input type="password" id="pwCur" data-tp="pw.current" autocomplete="current-password">
         <input type="password" id="pwNew" data-tp="pw.new" autocomplete="new-password">
-        <button id="pwSave" data-t="pw.change"></button>
+        <input type="password" id="pwNew2" data-tp="pw.repeat" autocomplete="new-password">
+        <div><button id="pwSave" data-t="pw.change"></button></div>
       </div>
       <p class="small" id="pwMsg"></p>
     </div>

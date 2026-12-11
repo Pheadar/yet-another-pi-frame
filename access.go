@@ -49,7 +49,7 @@ func (a *App) setupCode() string {
 func (a *App) setupRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		c := a.cfg.Get()
-		writeJSON(w, map[string]any{"needed": c.System.PasswordHash == "", "language": c.System.Language, "local": isLocal(r)})
+		writeJSON(w, map[string]any{"needed": c.System.PasswordHash == "", "language": c.System.Language, "name": c.Name, "local": isLocal(r)})
 	})
 	m.HandleFunc("GET /api/setup/code", localOnly(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"code": a.setupCode()})

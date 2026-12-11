@@ -506,9 +506,19 @@ function greatCircle(a, b, n = 64) {
 // Web Mercator, 0..1 across the world; longitudes kept near the origin's (a route over the date line stays whole)
 const mx = (lon, ref) => (lon + 360 * Math.round((ref - lon) / 360) + 180) / 360;
 const my = lat => { const s = Math.sin(Math.max(-85, Math.min(85, lat)) * RAD); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+// not seen by the networks but flying by the schedule: where the clock puts it along the route
+function estPos(f) {
+  const sc = f.sched, d = depTime(f), a = sc && (sc.arr_est || sc.arr && sc.arr + (sc.dep_delay || 0) * 60000);
+  if (!d || !a || a <= d) return null;
+  const r = greatCircle([f.from.lat, f.from.lon], [f.to.lat, f.to.lon], 100);
+  const i = Math.min(99, Math.floor(Math.max(0, Math.min(1, (Date.now() - d) / (a - d))) * 100)), [p, q] = [r[i], r[i + 1]];
+  const y = Math.sin((q[1] - p[1]) * RAD) * Math.cos(q[0] * RAD), x = Math.cos(p[0] * RAD) * Math.sin(q[0] * RAD) - Math.sin(p[0] * RAD) * Math.cos(q[0] * RAD) * Math.cos((q[1] - p[1]) * RAD);
+  return { lat: p[0], lon: p[1], alt: 0, speed: 0, track: Math.atan2(y, x) / RAD, at: Date.now(), est: true };
+}
 function drawFlight() {
-  const f = activeFlight();
-  if (!f || !f.from || !f.to) return;
+  const a = activeFlight();
+  if (!a || !a.from || !a.to) return;
+  const f = a.state === 'airborne' && !a.pos ? { ...a, pos: estPos(a) } : a;
   const box = $('#fMap'), W = box.clientWidth, H = box.clientHeight, ref = f.from.lon;
   const route = greatCircle([f.from.lat, f.from.lon], [f.to.lat, f.to.lon]);
   const all = [...route, ...(f.pos ? [[f.pos.lat, f.pos.lon]] : [])];
@@ -546,19 +556,20 @@ function drawFlight() {
   if (f.state === 'landed') status = tr('fl.landedAt', { t: hhmm(new Date(f.landed)) });
   else if (f.state === 'soon') { // the departure card: when it leaves, and any delay
     const dep = new Date(depTime(f)), min = Math.round((dep - Date.now()) / 60000);
-    status = tr('fl.departs', { t: hhmm(dep) }) + (min > 0 ? ' · ' + tr('cal.inMin', { n: min }) : '');
-    extra = [sc.dep_delay > 0 && tr('fl.delay', { n: sc.dep_delay }), sc.arr_est || sc.arr ? tr('fl.planned', { t: hhmm(new Date(sc.arr_est || sc.arr)) }) : ''].filter(Boolean).join(' · ');
+    status = tr('fl.departs', { t: EV.airport(+dep, sc.dep_off) }) + (min > 0 ? ' · ' + tr('cal.inMin', { n: min }) : '');
+    extra = [sc.dep_delay > 0 && tr('fl.delay', { n: sc.dep_delay }), sc.arr_est || sc.arr ? tr('fl.planned', { t: EV.airport(sc.arr_est || sc.arr, sc.arr_off) }) : ''].filter(Boolean).join(' · ');
   } else {
     const kmh = (p?.speed || 0) * 1.852;
     // still climbing: the schedule (moved by the departure delay) beats the slow climb speed
     const plan = sc && (sc.arr_est || (sc.arr && sc.arr + (sc.dep_delay || 0) * 60000));
     if (kmh > 150 || plan) {
       const ms = plan && (kmh <= 150 || (p?.alt || 0) < 20000 && left > total * 0.5) ? Math.max(0, plan - Date.now()) : left / kmh * 3600e3;
-      const eta = new Date(Date.now() + ms), h = Math.floor(ms / 3600e3), m = Math.round(ms % 3600e3 / 60000);
-      status = tr('fl.lands', { t: hhmm(eta) }) + ' · ' + tr('fl.left', { t: h ? `${h} h ${pad2(m)}` : `${m} min` });
-    } else if (sc && (sc.arr_est || sc.arr)) status = tr('fl.lands', { t: hhmm(new Date(sc.arr_est || sc.arr)) });
+      const eta = new Date(Date.now() + ms), mins = Math.round(ms / 60000), h = Math.floor(mins / 60), m = mins % 60;
+      status = tr('fl.lands', { t: sc ? EV.airport(+eta, sc.arr_off) : hhmm(eta) }) + ' · ' + tr('fl.left', { t: h ? `${h} h ${pad2(m)}` : `${m} min` });
+    } else if (sc && (sc.arr_est || sc.arr)) status = tr('fl.lands', { t: EV.airport(sc.arr_est || sc.arr, sc.arr_off) });
     else status = tr('fl.airborne');
-    if (p) extra = `${Math.round(p.alt * 0.3048).toLocaleString(LOCALE())} m · ${Math.round(kmh)} km/h` +
+    if (p?.est) extra = tr('fl.estimated');
+    else if (p) extra = `${Math.round(p.alt * 0.3048).toLocaleString(LOCALE())} m · ${Math.round(kmh)} km/h` +
       (Date.now() - p.at > 5 * 60000 ? ' · ' + tr('fl.lastSeen', { t: hhmm(new Date(p.at)) }) : '');
   }
   $('#fBar').innerHTML = `<div><div class="fn">${esc(f.number)}${f.note ? `<small>${esc(f.note)}</small>` : ''}</div>` +
@@ -639,6 +650,16 @@ function swipeV(up) {
   else if ((mode === 'weather' || mode === 'calendar') && to !== mode) input('slideshow');
 }
 
+// the screen is dark: a touch only wakes it, and must not press what lies underneath
+let waking = false;
+addEventListener('pointerdown', e => { if (screenOn) return; waking = true; touched(); e.stopImmediatePropagation(); }, true);
+for (const ev of ['pointermove', 'pointerup', 'pointercancel', 'click'])
+  addEventListener(ev, e => {
+    if (!waking) return;
+    e.stopImmediatePropagation();
+    if (ev !== 'pointermove') { clearTimeout(waking.t); waking = { t: setTimeout(() => waking = false, 400) }; }
+  }, true);
+
 let drag = null;
 addEventListener('pointerdown', e => {
   touched();
@@ -712,7 +733,7 @@ function renderDisplay(d) {
   screenOn = d.on;
   // screen off: stop all work (slideshow, animations, polling) to save power
   document.body.classList.toggle('sleep', !d.on);
-  if (!d.on) { clearTimeout(timer); if (mode !== 'slideshow') setMode('slideshow'); }
+  if (!d.on) { clearTimeout(timer); closeSettings(); hideControls(); if (mode !== 'slideshow') setMode('slideshow'); }
   else { tickClock(); loadWeather(); if (mirror) applySync(lastSync); else if (!paused) show(1); }
 }
 

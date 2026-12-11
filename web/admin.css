@@ -27,6 +27,7 @@
 #tabs button .n { font-size: .72rem; opacity: .7; }
 #tabs button:hover { color: var(--fg); }
 #tabs button.on { color: var(--fg); background: var(--bg2); font-weight: 500; }
+#tabs .menu { display: none; }
 main { padding: 2rem 1.5rem 6rem; min-width: 0; }
 h1.pt { font: 300 clamp(2rem, 4.5vw, 3rem)/1.05 var(--sans); letter-spacing: -.035em; margin: .2rem 0 1.75rem; }
 .group { border-top: 1px solid var(--fg); padding: 1.1rem 0 2rem; }
@@ -59,6 +60,21 @@ button.icon { width: var(--h); padding: 0; }
 .results button { justify-content: flex-start; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); font-weight: 400; white-space: normal; text-align: left; padding: .6rem .9rem; }
 .results button:last-child { border-bottom: 0; }
 .results p { padding: 0 .9rem; }
+/* preset choices, "Other…" and its number */
+button.chipb { min-height: 2.4rem; padding: 0 1rem; border-radius: 999px; background: transparent; color: var(--fg); border: 1px solid var(--line2); font-weight: 400; }
+button.chipb.on { background: var(--inv); color: var(--on-inv); border-color: var(--inv); }
+div.num { display: inline-flex; align-items: center; gap: .4rem; } .field div.num input.numv { width: 4.5rem; text-align: center; } button.nb { width: var(--h); padding: 0; font-size: 1.3rem; }
+.pts.places { width: min(100%, 30rem); }
+.field .hint.warn { color: var(--fg); } .hint.warn::before { content: "⚠ "; }
+button.more { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* rarely needed settings, folded */
+details.adv { margin-top: 1.4rem; border-top: 1px solid var(--line); }
+details.adv > summary { cursor: pointer; padding: 1rem 0; font: 500 .72rem/1 var(--mono); text-transform: uppercase; letter-spacing: .14em; color: var(--mut); list-style: none; }
+details.adv > summary::before { content: "+ "; } details.adv[open] > summary::before { content: "− "; }
+.stack.pw { width: min(100%, 22rem); }
+/* the screen controls: a word under each icon */
+#remote button[data-r] { flex-direction: column; gap: .15rem; font-size: .66rem; font-weight: 400; line-height: 1.1; padding: .25rem .55rem; }
+#remote button[data-r] svg { width: 1.1rem; height: 1.1rem; }
 
 /* ---- photos ---- */
 .disk { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
@@ -130,8 +146,13 @@ b.code { font-size: 1.35rem; letter-spacing: .2em; }
 #osk button { min-width: 6.5vw; height: 7.5vh; font-size: 1.15em; font-weight: 400; background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 0; }
 #osk button.w { min-width: 13vw; } #osk button.sp { min-width: 36vw; } #osk button.on { background: var(--inv); color: var(--on-inv); }
 
-/* ---- the touchscreen itself: bigger, no cursor, room for the keyboard ---- */
-body.screen { font-size: 19px; padding-bottom: 50vh; }
+/* ---- the touchscreen itself: bigger (read at arm's length, pressed with a finger), no cursor, room for the keyboard ---- */
+html.screen { font-size: 24px; }
+html.screen #shell { max-width: none; grid-template-columns: 13rem minmax(0, 1fr); }
+html.screen #tabs { top: 3.4rem; }
+html.screen #tabs button { min-height: 2.5rem; }
+html.screen .form { columns: 1; }
+body.screen { font-size: 1rem; padding-bottom: 50vh; }
 body.screen, body.screen * { cursor: none !important; }
 body.screen #toast { bottom: auto; top: 5rem; }
 body.screen .center { min-height: 100vh; }
@@ -144,7 +165,13 @@ body.screen .center { min-height: 100vh; }
   #tabs { position: sticky; top: 0; z-index: 8; flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 0;
     padding: .4rem .9rem; background: var(--glass); border-bottom: 1px solid var(--line); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
   #tabs::-webkit-scrollbar { display: none; }
-  #tabs button { flex: none; gap: .45rem; min-height: 2.4rem; }
+  #tabs { flex-direction: column; overflow: visible; }
+  #tabs button { gap: .45rem; min-height: 2.6rem; }
+  #tabs button:not(.menu) { display: none; } #tabs.open button { display: flex; }
+  #tabs .menu { display: flex; color: var(--fg); font-weight: 500; text-align: left; }
+  #tabs .menu::after { content: ""; width: .5em; height: .5em; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-25%) rotate(45deg); flex: none; }
+  #tabs.open .menu::after { transform: translateY(25%) rotate(-135deg); }
+  #remote button[data-r] { flex: 1; padding: .25rem .2rem; }
   main { padding: 1.4rem 1.1rem 5rem; }
   .field { grid-template-columns: 1fr; gap: .45rem; }
   .field .hint { grid-column: 1; }
@@ -166,6 +193,8 @@ body.screen .center { min-height: 100vh; }
 .ask { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 1rem; }
 .ask > div { background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: 14px; padding: 1.4rem; width: min(30rem, 100%); display: grid; gap: 1rem; }
 .ask .row { display: flex; justify-content: flex-end; gap: .6rem; }
+.ask .away { width: min(40rem, 100%); } .ask .away h3 { margin: 0; font-weight: 500; font-size: 1.25rem; } .ask .away p { margin: 0; }
+.ask .away .row:has(.qr) { justify-content: flex-start; align-items: center; gap: 1.2rem; } .ask .away .qr { width: 11rem; height: 11rem; }
 body.screen .ask { align-items: flex-start; padding-top: 12vh; } /* above the keyboard */
 /* dropdowns on the frame's screen: their own list, next to the field, scrollable */
 body.screen select[data-pick] { display: none; }
@@ -178,3 +207,4 @@ body.screen select[data-pick] { display: none; }
 
 .field .cal-list { width: 100%; } .fls .cev { cursor: pointer; } .fls > .row { margin-top: .8rem; }
 #osk.pad .r button { min-width: 14vw; } #osk.pad { left: auto; right: 0; width: min(100%, 60vw); border-left: 1px solid var(--line2); }
+.chips > .row select, .chips > .row .pickb { width: auto; }
