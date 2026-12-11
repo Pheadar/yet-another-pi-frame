@@ -541,12 +541,11 @@ function drawFlight() {
   $('#fTiles').replaceChildren(...tiles);
   const line = pts => pts.map(p => px(p[0], p[1]).map(v => v.toFixed(1)).join(',')).join(' ');
   const flown = [...(f.path || []), ...(f.pos && f.state !== 'landed' ? [[f.pos.lat, f.pos.lon]] : [])];
-  const apt = (a, anchor) => { const [x, y] = px(a.lat, a.lon); return `<circle class="apt" cx="${x}" cy="${y}" r="5"/><text x="${x}" y="${y - 12}" text-anchor="middle">${esc(a.iata || a.name)}</text>`; };
+  const pp = f.pos && f.state === 'airborne' ? px(f.pos.lat, f.pos.lon) : null;
+  // an airport label drops below its dot when the plane is close, so the plane isn't hidden behind it
+  const apt = a => { const [x, y] = px(a.lat, a.lon), near = pp && Math.hypot(pp[0] - x, pp[1] - y) < 60; return `<circle class="apt" cx="${x}" cy="${y}" r="5"/><text x="${x}" y="${near ? y + 26 : y - 12}" text-anchor="middle">${esc(a.iata || a.name)}</text>`; };
   let plane = '';
-  if (f.pos && f.state === 'airborne') {
-    const [x, y] = px(f.pos.lat, f.pos.lon);
-    plane = `<g transform="translate(${x},${y}) rotate(${f.pos.track || 0}) scale(1.9) translate(-12,-12)"><path class="plane" d="${ICONS.plane.match(/d="([^"]+)"/)[1]}"/></g>`;
-  }
+  if (pp) plane = `<g transform="translate(${pp[0]},${pp[1]}) rotate(${f.pos.track || 0}) scale(2.4) translate(-12,-12)"><path class="plane" d="${ICONS.plane.match(/d="([^"]+)"/)[1]}"/></g>`;
   $('#fSvg').innerHTML = `<polyline class="route" points="${line(route)}"/>` + (flown.length > 1 ? `<polyline class="flown" points="${line(flown)}"/>` : '') + apt(f.from) + apt(f.to) + plane;
   // the bar: who, where from and to, when it lands, how high and fast, how far along
   const p = f.pos, here = p && [p.lat, p.lon], total = distKm([f.from.lat, f.from.lon], [f.to.lat, f.to.lon]);
@@ -562,8 +561,10 @@ function drawFlight() {
     const kmh = (p?.speed || 0) * 1.852;
     // still climbing: the schedule (moved by the departure delay) beats the slow climb speed
     const plan = sc && (sc.arr_est || (sc.arr && sc.arr + (sc.dep_delay || 0) * 60000));
+    // a jet still climbing in the first half of the trip will soon cruise near 850 km/h: its current speed overstates the time left
+    const climbing = kmh > 150 && kmh < 850 && (p?.alt || 0) >= 20000 && (p?.alt || 0) < 32000 && done < 0.5 && left > 1500;
     if (kmh > 150 || plan) {
-      const ms = plan && (kmh <= 150 || (p?.alt || 0) < 20000 && left > total * 0.5) ? Math.max(0, plan - Date.now()) : left / kmh * 3600e3;
+      const ms = plan && (kmh <= 150 || (p?.alt || 0) < 30000 && done < 0.5) ? Math.max(0, plan - Date.now()) : left / (climbing ? 850 : kmh) * 3600e3 + (p?.alt || 0) / 3000 * 60e3; // + the slower descent (~11 min from 34,000 ft)
       const eta = new Date(Date.now() + ms), mins = Math.round(ms / 60000), h = Math.floor(mins / 60), m = mins % 60;
       status = tr('fl.lands', { t: sc ? EV.airport(+eta, sc.arr_off) : hhmm(eta) }) + ' · ' + tr('fl.left', { t: h ? `${h} h ${pad2(m)}` : `${m} min` });
     } else if (sc && (sc.arr_est || sc.arr)) status = tr('fl.lands', { t: EV.airport(sc.arr_est || sc.arr, sc.arr_off) });
