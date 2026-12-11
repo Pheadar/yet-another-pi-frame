@@ -18,6 +18,15 @@ const EV = (() => {
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   // the best known departure time of a flight (AviationStack, with a key), unix ms
   const depTime = f => f?.sched && (f.sched.dep_act || f.sched.dep_est || f.sched.dep) || 0;
+  // a flight's time on its airport's clock (off: minutes east of UTC), as the ticket shows it
+  const known = off => typeof off === 'number';
+  const airClock = (ms, off) => { const a = new Date(ms + off * 60000); return pad(a.getUTCHours()) + ':' + pad(a.getUTCMinutes()); };
+  // …and this device's time beside it when the clocks differ: "13:00 local time (10:00 here)"
+  const airport = (ms, off) => {
+    const d = new Date(ms);
+    if (!known(off) || -d.getTimezoneOffset() === off) return hhmm(d);
+    return tr('fl.localHere', { t: airClock(ms, off), h: hhmm(d) });
+  };
 
   // every coming event within `days`, soonest first: {title, t (Date), allDay, flight, ev (the stored event)}
   function upcoming(cfg, flights, days) {
@@ -37,7 +46,8 @@ const EV = (() => {
       const [y, m, d] = f.date.split('-').map(Number), dep = depTime(st);
       const t = dep ? new Date(dep) : new Date(y, m - 1, d);
       if (t.getTime() + 2 * 86400e3 <= now.getTime()) continue;
-      out.push({ title: [f.note, f.number].filter(Boolean).join(' · '), t, allDay: !dep, flight: st || { state: 'later' } });
+      out.push({ title: [f.note, f.number].filter(Boolean).join(' · '), t, allDay: !dep, flight: st || { state: 'later' },
+        hm: dep && known(st.sched.dep_off) ? airClock(dep, st.sched.dep_off) : '' }); // the ticket's time
     }
     return out.filter(e => e.t.getTime() < end).sort((a, b) => a.t - b.t);
   }
@@ -54,9 +64,9 @@ const EV = (() => {
     if (days <= 0) {
       if (e.allDay) return tr('s.today');
       const min = Math.round((e.t - now) / 60000);
-      return min <= 0 ? tr('cal.now') : min < 60 ? tr('cal.inMin', { n: min }) : tr('cal.todayAt', { t: hhmm(e.t) });
+      return min <= 0 ? tr('cal.now') : min < 60 ? tr('cal.inMin', { n: min }) : tr('cal.todayAt', { t: e.hm || hhmm(e.t) });
     }
-    if (days === 1) return e.allDay ? tr('s.tomorrow') : tr('cal.tomorrowAt', { t: hhmm(e.t) });
+    if (days === 1) return e.allDay ? tr('s.tomorrow') : tr('cal.tomorrowAt', { t: e.hm || hhmm(e.t) });
     return tr('cal.inDays', { n: days });
   }
 
@@ -98,7 +108,7 @@ const EV = (() => {
     for (const e of ev) {
       const k = e.t.getFullYear() + '-' + e.t.getMonth();
       if (k !== month) { month = k; group(capF(T.months[e.t.getMonth()]) + ' ' + e.t.getFullYear()); }
-      const r = row(String(e.t.getDate()), capF(T.daysShort[e.t.getDay()]), e.title, e.allDay ? '' : hhmm(e.t), capF(until(e)),
+      const r = row(String(e.t.getDate()), capF(T.daysShort[e.t.getDay()]), e.title, e.allDay ? '' : e.hm || hhmm(e.t), capF(until(e)),
         [e.flight ? 'fl' : '', e.ev?.yearly ? 'yr' : '', e.ev && edit ? 'ed' : ''].filter(Boolean).join(' '));
       if (e.ev && edit) tap(r, () => edit(e.ev), guard);
       grp.append(r);
@@ -235,5 +245,5 @@ const EV = (() => {
     if (isNew && !top) title.focus();
     return sh;
   }
-  return { stepper, upcoming, until, list, tap, editor, sheet, ask, store, dateField, timeField, toggle, button, icon, depTime, newId };
+  return { stepper, upcoming, until, list, tap, editor, sheet, ask, store, dateField, timeField, toggle, button, icon, depTime, airport, newId };
 })();
