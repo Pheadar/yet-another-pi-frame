@@ -6,6 +6,7 @@ body.light { --pg: #fff; --pf: #0a0a0a; --pm: #6b6b6b; --pc: rgba(0,0,0,.045); -
 @font-face { font-family: "Frame Sans"; src: local("IBM Plex Sans"), local("IBMPlexSans"), url(/fonts/sans.woff); font-weight: 400; }
 @font-face { font-family: "Frame Sans"; src: local("IBM Plex Sans Light"), local("IBMPlexSans-Light"), url(/fonts/sans-light.woff); font-weight: 300; }
 @font-face { font-family: "Frame Sans"; src: local("IBM Plex Sans Medium"), local("IBMPlexSans-Medium"), url(/fonts/sans-medium.woff); font-weight: 500 700; }
+@font-face { font-family: "Share Tech Mono"; src: url(/fonts/sharetechmono.ttf); font-display: swap; } /* radar, tactical theme only (SIL OFL) */
 @font-face { font-family: "Frame Mono"; src: local("IBM Plex Mono"), local("IBMPlexMono"), url(/fonts/mono.woff); }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: #000; color: #fff;
@@ -92,6 +93,12 @@ body.light #fBack { background: rgba(255,255,255,.75); }
 #fBar .fr { font-size: 1.15em; } #fBar .fs { font-size: 1.4em; text-align: right; } #fBar .fx { opacity: .75; text-align: right; font-size: .9em; }
 #fBar .prog { grid-column: 1 / -1; height: calc(var(--u)*.6); border-radius: 1em; background: rgba(255,255,255,.2); overflow: hidden; }
 #fBar .prog i { display: block; height: 100%; background: #ffb35c; border-radius: 1em; }
+
+/* radar page: a plain radar screen drawn on a canvas (radar.js) */
+#radar { position: fixed; inset: 0; background: #050b08; color: #7fe3b0; }
+#rCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+#rGear { position: absolute; top: calc(var(--u)*2); right: calc(var(--u)*2); color: inherit; background: var(--rBtnBg, rgba(0,0,0,.55)); border: 1px solid var(--rBtnLine, transparent); }
+#rBack { position: absolute; top: calc(var(--u)*2); left: calc(var(--u)*2); color: inherit; background: var(--rBtnBg, rgba(0,0,0,.55)); border: 1px solid var(--rBtnLine, transparent); }
 
 #weather { --u: calc(min(1vw, 1.78vh) * var(--wk, 1)); font-size: calc(var(--u) * 1.6); overflow: hidden; position: fixed; inset: 0; background: var(--pg); color: var(--pf); padding: calc(var(--u)*2.5) calc(var(--u)*3.5);
   display: flex; flex-direction: column; gap: calc(var(--u)*1.5); }

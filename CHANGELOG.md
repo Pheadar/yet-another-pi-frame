@@ -2,6 +2,18 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## v1.3.0
+
+### Radar
+- A new radar page shows live aircraft around a place you choose. It also draws faint terrain lines, the coastline and nearby airports. Open it from the home menu or a swipe; it is off by default.
+- Tap an aircraft for its details: type, an outline of the real aircraft, altitude, speed, registration, operator and route. A route that doesn't fit where the plane is gets left out.
+- Tap an airport for its runways, frequencies and how many aircraft are near it now.
+- Five colour themes, including a tactical CRT look. A night theme switches on while the screen is dimmed.
+- If the aircraft feeds are busy or down, the frame backs off and says so instead of showing an empty sky.
+
+### Home menu
+- Choose which buttons the home menu shows, and in what order.
+
 ## v1.2.1
 
 ### Flights

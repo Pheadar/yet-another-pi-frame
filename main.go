@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,7 @@ type App struct {
 	wifi    *WiFi
 	weather WeatherCache
 	flights *Tracker
+	radar   *Radar
 	data    string
 	started time.Time
 	greetMu sync.Mutex
@@ -117,6 +119,7 @@ func main() {
 		a.greet = up < 600 && cfg.Get().GreetOnBoot && cfg.Get().State.Greeted
 	}
 	a.flights = newTracker(cfg, hub)
+	a.radar = newRadar(cfg, *data)
 	pruneTiles(*data)
 	go a.disp.Run()
 	go a.flights.Run()
@@ -182,6 +185,13 @@ func (a *App) routes() http.Handler {
 	fonts := map[string]string{"sans.woff": "IBMPlexSans-Regular.woff", "sans-light.woff": "IBMPlexSans-Light.woff",
 		"sans-medium.woff": "IBMPlexSans-Medium.woff", "mono.woff": "IBMPlexMono-Regular.woff"}
 	m.HandleFunc("GET /fonts/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if n := r.PathValue("name"); n == "sharetechmono.ttf" { // bundled (SIL OFL), used by the radar's tactical theme
+			w.Header().Set("Cache-Control", "public, max-age=2592000")
+			w.Header().Set("Content-Type", "font/ttf")
+			b, _ := fs.ReadFile(static, "fonts/"+n)
+			w.Write(b)
+			return
+		}
 		f, ok := fonts[r.PathValue("name")]
 		if !ok {
 			http.NotFound(w, r)
@@ -293,7 +303,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /api/screen/{cmd}", req(func(w http.ResponseWriter, r *http.Request) {
 		cmd := r.PathValue("cmd")
 		switch cmd {
-		case "next", "prev", "swipe-next", "swipe-prev", "pause", "play", "slideshow", "settings", "weather", "flight", "calendar", "flight-demo":
+		case "next", "prev", "swipe-next", "swipe-prev", "pause", "play", "slideshow", "settings", "weather", "flight", "calendar", "radar", "flight-demo":
 			a.hub.Broadcast("command", cmd)
 		case "touch":
 			a.disp.Touch()
@@ -398,6 +408,20 @@ func (a *App) routes() http.Handler {
 		writeJSON(w, a.screenDisplay(a.auth.pairedScreen(r)))
 	}))
 	m.HandleFunc("GET /api/flights", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.flights.Status()) }))
+	m.HandleFunc("GET /api/radar/terrain", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.terrain()) }))
+	m.HandleFunc("GET /api/radar/info", req(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, a.radar.Info(r.URL.Query().Get("hex"), r.URL.Query().Get("cs")))
+	}))
+	m.HandleFunc("GET /api/radar/airport", req(func(w http.ResponseWriter, r *http.Request) {
+		o, ok := a.radar.AirportInfo(r.URL.Query().Get("icao"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, o)
+	}))
+	m.HandleFunc("GET /api/radar/silhouette", req(a.radar.sil.serve))
+	m.HandleFunc("GET /api/radar", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.Status()) }))
 	m.HandleFunc("GET /tiles/{style}/{z}/{x}/{y}", req(a.tile))
 	m.HandleFunc("GET /api/weather", req(func(w http.ResponseWriter, r *http.Request) {
 		wt, err := a.weather.Get(a.cfg.Get().ForScreen(a.auth.pairedScreen(r)))
@@ -592,9 +616,21 @@ func (a *App) applyConfig(nc Config) error {
 		nc.Slideshow.Transition = "fade"
 	}
 	for _, p := range []*string{&nc.Slideshow.SwipeUp, &nc.Slideshow.SwipeDown} {
-		if *p != "weather" && *p != "calendar" {
+		if *p != "weather" && *p != "calendar" && *p != "radar" {
 			*p = "none"
 		}
+	}
+	nc.Slideshow.Menu = cleanMenu(nc.Slideshow.Menu)
+	nc.Radar.RadiusKm = min(max(nc.Radar.RadiusKm, 10), 250)
+	nc.Radar.Place = strings.TrimSpace(nc.Radar.Place)
+	if nc.Radar.Lat < -90 || nc.Radar.Lat > 90 || nc.Radar.Lon < -180 || nc.Radar.Lon > 180 {
+		nc.Radar.Place, nc.Radar.Lat, nc.Radar.Lon = "", 0, 0
+	}
+	if !slices.Contains([]string{"phosphor", "amber", "atc", "tactical", "night"}, nc.Radar.Theme) {
+		nc.Radar.Theme = "phosphor"
+	}
+	if nc.Radar.Units != "metric" {
+		nc.Radar.Units = "aviation"
 	}
 	// the key is never sent back: empty with key_set keeps the stored one; key_set off removes it
 	nc.Flights.APIKey = strings.TrimSpace(nc.Flights.APIKey)
@@ -750,4 +786,16 @@ func webStamp(static fs.FS) string {
 		return nil
 	})
 	return hex.EncodeToString(h.Sum(nil))[:10]
+}
+
+// cleanMenu: known buttons only, each once, in the given order
+func cleanMenu(in []string) []string {
+	out, seen := []string{}, map[string]bool{}
+	for _, id := range in {
+		if !seen[id] && slices.Contains(menuIDs, id) {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }

@@ -130,8 +130,10 @@ const FORMS = {
     ['slideshow.pair_portrait', 'f.pairPortrait', 'bool', null, 'h.pairPortrait'],
     ['slideshow.pair_chance', 'f.pairChance', 'pct', [10, 100, 10, 50], 'h.pairChance', when('slideshow.pair_portrait')],
     ['#', 'sec.swipe'],
-    ['slideshow.swipe_up', 'f.swipeUp', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['none', 'o.nothing']], 'h.swipe'],
-    ['slideshow.swipe_down', 'f.swipeDown', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['none', 'o.nothing']]],
+    ['slideshow.swipe_up', 'f.swipeUp', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['radar', 's.radar'], ['none', 'o.nothing']], 'h.swipe'],
+    ['slideshow.swipe_down', 'f.swipeDown', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['radar', 's.radar'], ['none', 'o.nothing']]],
+    ['#', 'sec.menu'],
+    ['slideshow.menu', 'f.menu', 'menu', null, 'h.menu'],
     ['#', 'sec.photoDate'],
     ['slideshow.show_date', 'f.photoDate', 'bool'],
     ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']], null, when('slideshow.show_date')],
@@ -183,6 +185,12 @@ const FORMS = {
     ['flights.api_key', 'f.flightKey', 'flightkey', null, 'h.flightKey'],
     ['flights.list', 'f.flightList', 'flights', null, 'h.flights'],
     ['#demo', 'f.flightDemo', 'flightdemo', null, 'h.flightDemo'],
+    ['#', 'sec.radar'],
+    ['radar.radius_km', 'f.radarRange', 'preset', { v: [25, 50, 100, 150, 250], fmt: n => n + ' km', min: 10, max: 250, unit: 'km' }, 'h.radar'],
+    ['radar.place', 'f.radarPlace', 'radarplace'],
+    ['radar.theme', 'f.radarTheme', 'select', [['phosphor', 'o.thPhosphor'], ['amber', 'o.thAmber'], ['atc', 'o.thAtc'], ['tactical', 'o.thTactical'], ['night', 'o.thNight']]],
+    ['radar.night_auto', 'f.radarNight', 'bool', null, 'h.radarNight'],
+    ['radar.units', 'f.radarUnits', 'select', [['aviation', 'o.aviation'], ['metric', 'o.metricUnits']]],
   ],
   formSchedule: [
     ['schedule.night_enabled', 'f.night', 'bool'],
@@ -285,6 +293,23 @@ function control([path, , type, opt]) {
       if (!access) loadAccess().then(a => z.fill(a?.timezone || ''));
       return z.el;
     }
+    case 'menu': { // the home menu's buttons: tick to show, arrows to reorder
+      const ALL = ['pause', 'hide', 'off', 'settings', 'weather', 'calendar', 'flight', 'radar'], NAME = { pause: 'm.pause', hide: 's.hide', off: 's.off', settings: 's.settings', weather: 's.weather', calendar: 's.calendar', flight: 's.flight', radar: 's.radar' };
+      const d = el('div', { className: 'pts' });
+      const draw = () => {
+        const on = Array.isArray(getP(o, path)) ? getP(o, path) : ['pause', 'hide', 'off', 'settings', 'weather', 'calendar', 'flight'];
+        const rows = [...on.filter(x => ALL.includes(x)), ...ALL.filter(x => !on.includes(x))];
+        const put = (order, ticked) => { set(order.filter(x => ticked.has(x))); };
+        const tick = new Set(on);
+        d.replaceChildren(...rows.map((id, i) => el('div', { className: 'row' },
+          el('input', { type: 'checkbox', className: 'sw', checked: tick.has(id), onchange: e => { e.target.checked ? tick.add(id) : tick.delete(id); put(rows, tick); } }),
+          el('span', { className: 'grow', textContent: label(NAME[id]) }),
+          el('button', { type: 'button', className: 'ghost icon', textContent: '↑', disabled: i === 0, title: tr('o.up'), onclick: () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; put(rows, tick); draw(); } }),
+          el('button', { type: 'button', className: 'ghost icon', textContent: '↓', disabled: i === rows.length - 1, title: tr('o.down'), onclick: () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; put(rows, tick); draw(); } }))));
+      };
+      draw();
+      return d;
+    }
     case 'albums': case 'days': {
       const items = type === 'days' ? T.daysShort.map((d, i) => [i, cap(d)]) : albums.map(a => [a.name, `${a.name} (${a.count})`]);
       const d = el('div', { className: 'chips' });
@@ -333,8 +358,15 @@ function control([path, , type, opt]) {
     }
     case 'flightdemo': return el('button', { type: 'button', className: 'ghost', textContent: tr('fl.preview'),
       onclick: () => api('/api/screen/flight-demo', {}).then(() => toast(tr('fl.previewOn'))).catch(e => toast(e.message)) });
-    case 'place':
-      return placeSearch(p => { o.weather.place = p.name; o.weather.lat = p.latitude; o.weather.lon = p.longitude; save(); }, v || ' ');
+    case 'radarplace': {
+      const r = o.radar, d = el('div', { className: 'place' });
+      const cur = el('p', { className: 'small', textContent: r.place || (r.lat || r.lon ? r.lat.toFixed(2) + ', ' + r.lon.toFixed(2) : tr('f.radarSame')) });
+      const same = el('button', { type: 'button', className: 'ghost', textContent: tr('f.radarSame'), hidden: !(r.place || r.lat || r.lon),
+        onclick: () => { r.place = ''; r.lat = 0; r.lon = 0; save(); draw(); } });
+      d.append(cur, same, placeSearch(p => { r.place = p.name; r.lat = p.latitude; r.lon = p.longitude; save(); draw(); }, ''));
+      return d;
+    }
+    case 'place':      return placeSearch(p => { o.weather.place = p.name; o.weather.lat = p.latitude; o.weather.lon = p.longitude; save(); }, v || ' ');
   }
 }
 // a time: the phone's own picker; on the frame's screen (whose browser has none that works) − / + buttons
@@ -508,7 +540,7 @@ function renderForms() {
     let into = box; // after '#adv': inside a folded "Advanced" section
     for (const f of fields) {
       if (target && NOT_PER_SCREEN.has(f[0])) continue;
-      if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]) })); continue; }
+      if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]), dataset: { sec: f[1] } })); continue; }
       if (f[0] === '#adv') {
         const d = el('details', { className: 'adv', open: !!advOpen[id], ontoggle: () => advOpen[id] = d.open }, el('summary', { textContent: tr('adv') }));
         box.append(d); into = d; continue;
@@ -968,6 +1000,8 @@ async function start() {
   await loadPhotos().catch(() => {});
   renderForms();
   openTab(tab);
+  const sec = new URLSearchParams(location.search).get('section'); // e.g. the radar button on the screen: open at that section
+  if (sec) document.querySelector('[data-sec="sec.' + sec + '"]')?.scrollIntoView();
   const es = new EventSource('/api/events');
   es.addEventListener('wifi', () => !$('[data-tab=network]').hidden && loadWifi());
   es.addEventListener('config', e => { const c = JSON.parse(e.data); if (c.system.language !== LANG) { cfg = c; applyLang(c.system.language); } });

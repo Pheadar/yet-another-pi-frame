@@ -35,6 +35,12 @@
   <div id="fBar"></div>
 </div>
 
+<div id="radar" hidden>
+  <canvas id="rCanvas"></canvas>
+  <button id="rBack" data-icon="back"></button>
+  <button id="rGear" data-icon="gear"></button>
+</div>
+
 <div class="ov" id="ovCal"></div>
 <div class="ov" id="ovClock"><div id="time"></div><div id="date"></div></div>
 <div class="ov" id="ovWeather"><div id="wNow"><span id="wIcon"></span><span id="wTemp"></span></div><div id="wMore"></div><div id="wExtra" hidden></div></div>
@@ -48,6 +54,7 @@
   <button data-cmd="weather"><span data-icon="partly"></span><span class="lbl" id="cWeather"></span></button>
   <button data-cmd="calendar"><span data-icon="cal"></span><span class="lbl" id="cCal"></span></button>
   <button data-cmd="flight" hidden id="cFlightB"><span data-icon="plane"></span><span class="lbl" id="cFlight"></span></button>
+  <button data-cmd="radar" hidden id="cRadarB"><span data-icon="radar"></span><span class="lbl" id="cRadar"></span></button>
 </div>
 
 <div class="card" id="setup" hidden>
@@ -67,6 +74,7 @@
 <script src="/static/pointer.js"></script>
 <script src="/static/osk.js"></script>
 <script src="/static/events.js"></script>
+<script src="/static/radar.js"></script>
 <script src="/static/screen.js"></script>
 </body>
 </html>

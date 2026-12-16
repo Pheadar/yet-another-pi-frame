@@ -45,6 +45,12 @@ Yet Another Pi Frame is a hobby project that I designed and directed, with most 
 - [SECURITY.md](SECURITY.md): what it protects against, and its limits
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): architecture, layout, building, releasing
 
+## Third-party data
+
+The radar page's aircraft outlines are [Plane Watch's silhouettes](https://github.com/plane-watch/pw-silhouettes) (CC BY-NC-SA 4.0). They are not part of this repository or its binary and not covered by its MIT licence: each frame downloads one on first use and caches it under `<data>/radar/silhouettes/`.
+
+The radar's "Tactical CRT" theme uses the font [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono) (Carrois Type Design, SIL Open Font License 1.1), bundled in `web/fonts/` with its `OFL.txt`. The OFL allows bundling and redistributing the font with software, provided the licence text travels with it and the font is not sold on its own.
+
 ## License
 
 [MIT](LICENSE)
