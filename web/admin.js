@@ -58,15 +58,28 @@ function applyLang(l) {
 function applyTheme(t) { document.documentElement.dataset.theme = t || 'auto'; }
 
 // ---------- tabs ----------
-const TABS = ['photos', 'show', 'overlays', 'clock', 'weather', 'calendar', 'flights', 'schedule', 'network', 'system'];
+// the nav groups the tabs under small headings; TABS stays flat so #hash links keep working
+const TAB_GROUPS = [['tabg.slideshow', ['photos', 'show', 'clock', 'schedule', 'overlays']], ['tabg.pages', ['weather', 'calendar', 'flights']],
+  ['tabg.extras', ['radar', 'youtube']], ['tabg.frame', ['network', 'system']]];
+// "Advanced settings" (remembered per phone/screen): off, each page stops at its '#adv' mark and these tabs are hidden
+const ADV_TABS = ['overlays'];
+let advOn = localStorage.getItem('frame.adv') === '1';
+const tabShown = id => advOn || !ADV_TABS.includes(id);
+const TABS = TAB_GROUPS.flatMap(g => g[1]);
 let tab = 'photos';
 // a tab changes the address (#weather…), so the browser's back button returns to the previous one.
 // On a phone the list folds into one button showing the open tab.
 function renderTabs() {
   const menu = el('button', { type: 'button', className: 'menu', onclick: () => $('#tabs').classList.toggle('open') }, el('span', { className: 'grow', textContent: tr('tab.' + tab) }));
-  $('#tabs').replaceChildren(menu, ...TABS.map((id, i) => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
+  $('#tabs').replaceChildren(menu, ...TAB_GROUPS.flatMap(([g, ids]) => [el('div', { className: 'grp', textContent: tr(g) }), ...ids.filter(tabShown).map(id => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
     className: id === tab ? 'on' : '', dataset: { t: id } },
-    el('span', { className: 'n mono', textContent: String(i + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) }))));
+    el('span', { className: 'n mono', textContent: String(TABS.filter(tabShown).indexOf(id) + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) })))]));
+}
+$('#advToggle').checked = advOn;
+$('#advToggle').onchange = e => { advOn = e.target.checked; localStorage.setItem('frame.adv', advOn ? '1' : '0'); applyAdv(); };
+function applyAdv() {
+  document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
+  renderTabs(); renderForms(); openTab(tabShown(tab) ? tab : 'clock');
 }
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (cfg && TABS.includes(h) && h !== tab) openTab(h); });
 function openTab(id) {
@@ -75,7 +88,7 @@ function openTab(id) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === id));
   const m = $('#tabs .menu span'); if (m) m.textContent = tr('tab.' + id);
   history.replaceState(null, '', location.pathname + location.search + '#' + id);
-  ({ photos: loadPhotos, network: loadNetwork, system: loadSystem })[id]?.()?.catch?.(() => {});
+  ({ photos: loadPhotos, network: loadNetwork, system: loadSystem, youtube: loadYoutube })[id]?.()?.catch?.(() => {});
   scrollTo({ top: 0 });
 }
 
@@ -92,8 +105,8 @@ $('#loginForm').onsubmit = async e => {
 const POS = [['top-left', 'pos.tl'], ['top-right', 'pos.tr'], ['bottom-left', 'pos.bl'], ['bottom-right', 'pos.br']];
 // a field shown only while every given setting is on (or, with a function, true)
 const when = (...ps) => () => ps.every(p => typeof p === 'function' ? p() : getP(tgt(), p));
-const overlay = (p, what) => [
-  [p + '.enabled', what, 'bool'],
+const overlay = (p, what) => [[p + '.enabled', what, 'bool']];
+const overlayLook = p => [
   [p + '.position', 'f.position', 'select', POS, null, when(p + '.enabled')],
   [p + '.size', 'f.size', 'range', [0.5, 2.5, 0.1], null, when(p + '.enabled')],
   [p + '.opacity', 'f.opacity', 'range', [0.2, 1, 0.05], null, when(p + '.enabled')],
@@ -114,27 +127,43 @@ function durBox(v, set) {
   draw();
   return box;
 }
+// YouTube: the TV skipper (iSponsorBlockTV) runs only on the Pi where it is installed
+const SPONSOR_CATS = ['sponsor', 'selfpromo', 'intro', 'outro', 'music_offtopic', 'interaction', 'exclusive_access', 'preview', 'filler', 'hook'];
+let ytState = null; // {available, running, devices} from the frame
+const ytOk = () => !!ytState?.available;
+async function loadYoutube() {
+  ytState = await api('/api/sponsor').catch(() => ({ available: false }));
+  renderForms();
+}
+// pairing or removing a TV is stored by the frame itself: take the new list over
+async function ytRefresh() {
+  const c = await api('/api/config').catch(() => null);
+  if (c) cfg.sponsor.devices = c.sponsor.devices;
+  await loadYoutube();
+}
 const named = m => v => tr(m[v]);
 // preset choices ('preset'): v values, fmt label, and the range and unit of "Other…"
 const FORMS = {
   formShow: [
     ['slideshow.interval_sec', 'f.interval', 'preset', { v: [10, 30, 60, 300, 900, 1800, 3600], fmt: secs, other: durBox }],
-    ['slideshow.transition', 'f.transition', 'select', [['fade', 'o.fade'], ['none', 'o.none']]],
-    ['slideshow.transition_ms', 'f.transitionLen', 'preset', { v: [500, 1500, 3000], fmt: named({ 500: 'o.fast', 1500: 'o.normal', 3000: 'o.slow' }), min: 0, max: 10000, unit: 'ms' },
-      null, () => tgt().slideshow.transition !== 'none'],
+    ['slideshow.albums', 'f.albums', 'albums', null, 'h.albums'],
+    ['slideshow.show_date', 'f.photoDate', 'bool'],
+    ['#adv'],
     ['slideshow.order', 'f.order', 'select', [['shuffle', 'o.shuffle'], ['date', 'o.byDate'], ['name', 'o.byName']]],
     ['slideshow.fit', 'f.fit', 'select', [['contain', 'o.contain'], ['cover', 'o.cover']]],
     ['slideshow.background', 'f.background', 'select', [['blur', 'o.blur'], ['black', 'o.black']]],
-    ['slideshow.albums', 'f.albums', 'albums', null, 'h.albums'],
+    ['slideshow.transition', 'f.transition', 'select', [['fade', 'o.fade'], ['none', 'o.none']]],
+    ['slideshow.transition_ms', 'f.transitionLen', 'preset', { v: [500, 1500, 3000], fmt: named({ 500: 'o.fast', 1500: 'o.normal', 3000: 'o.slow' }), min: 0, max: 10000, unit: 'ms' },
+      null, () => tgt().slideshow.transition !== 'none'],
+    ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']], null, when('slideshow.show_date')],
     ['#', 'sec.pair'],
     ['slideshow.pair_portrait', 'f.pairPortrait', 'bool', null, 'h.pairPortrait'],
     ['slideshow.pair_chance', 'f.pairChance', 'pct', [10, 100, 10, 50], 'h.pairChance', when('slideshow.pair_portrait')],
     ['#', 'sec.swipe'],
-    ['slideshow.swipe_up', 'f.swipeUp', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['none', 'o.nothing']], 'h.swipe'],
-    ['slideshow.swipe_down', 'f.swipeDown', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['none', 'o.nothing']]],
-    ['#', 'sec.photoDate'],
-    ['slideshow.show_date', 'f.photoDate', 'bool'],
-    ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']], null, when('slideshow.show_date')],
+    ['slideshow.swipe_up', 'f.swipeUp', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['radar', 's.radar'], ['none', 'o.nothing']], 'h.swipe'],
+    ['slideshow.swipe_down', 'f.swipeDown', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['radar', 's.radar'], ['none', 'o.nothing']]],
+    ['#', 'sec.menu'],
+    ['slideshow.menu', 'f.menu', 'menu', null, 'h.menu'],
   ],
   formOverlays: [
     ['#', 'sec.look'],
@@ -148,10 +177,11 @@ const FORMS = {
     ...overlay('clock', 'f.showClock'),
     ['clock.hour12', 'f.hourFormat', 'select', [[false, 'o.h24'], [true, 'o.h12']], null, when('clock.enabled')],
     ['clock.show_date', 'f.showDate', 'bool', null, null, when('clock.enabled')],
+    ['#adv'],
+    ...overlayLook('clock'),
     ['clock.date_style', 'f.dateStyle', 'select', [['long', 'o.dateLong'], ['short', 'o.dateShort'], ['numeric', 'o.dateNumeric']], null, when('clock.enabled', 'clock.show_date')],
     ['clock.weekday', 'f.weekday', 'bool', null, null, when('clock.enabled', 'clock.show_date')],
     ['clock.year', 'f.year', 'bool', null, null, when('clock.enabled', 'clock.show_date')],
-    ['#adv'],
     ['clock.capitalize', 'f.capitalize', 'bool', null, 'h.capitalize', when('clock.enabled', 'clock.show_date')],
     ['clock.timezone', 'f.clockZone', 'zone', null, 'h.clockZone', when('clock.enabled')],
   ],
@@ -159,9 +189,11 @@ const FORMS = {
     ...overlay('weather', 'f.showWeather'),
     ['weather.place', 'f.place', 'place'],
     ['weather.extra', 'f.extra', 'places', null, 'h.extra'],
+    ['weather.units', 'f.units', 'select', [['celsius', '=°C'], ['fahrenheit', '=°F']]],
+    ['#adv'],
+    ...overlayLook('weather'),
     ['weather.extra_size', 'f.extraSize', 'range', [0.4, 2, 0.05], 'h.extraSize'],
     ['weather.icons', 'f.icons', 'select', [['color', 'o.color'], ['white', 'o.iconWhite'], ['black', 'o.iconBlack'], ['none', 'o.noIcon']]],
-    ['weather.units', 'f.units', 'select', [['celsius', '=°C'], ['fahrenheit', '=°F']]],
     ['weather.wind_unit', 'f.windUnit', 'select', [['ms', '=m/s'], ['kmh', '=km/h'], ['mph', '=mph'], ['kn', '=kn']]],
     ['weather.show_text', 'f.showText', 'bool'],
     ['weather.show_place', 'f.showPlace', 'bool'],
@@ -171,39 +203,62 @@ const FORMS = {
   ],
   formCalendar: [
     ...overlay('calendar', 'f.showCal'),
+    ['#', 'f.events'],
+    ['#events', 'f.eventList', 'evbtn', null, 'h.events'],
+    ['#adv'],
+    ...overlayLook('calendar'),
     ['calendar.count', 'f.calCount', 'preset', { v: [1, 2, 3, 4, 5, 6], fmt: String }, null, when('calendar.enabled')],
     ['calendar.days', 'f.calDays', 'preset', { v: [7, 14, 30, 91, 365], fmt: named({ 7: 'o.week', 14: 'o.2weeks', 30: 'o.month', 91: 'o.3months', 365: 'o.year' }),
       min: 1, max: 400, unit: 'u.days' }, 'h.calDays', when('calendar.enabled')],
     ['calendar.flights', 'f.calFlights', 'bool', null, 'h.calFlights'],
-    ['#', 'f.events'],
-    ['#events', 'f.eventList', 'evbtn', null, 'h.events'],
   ],
   formFlights: [
-    ['flights.auto_show', 'f.flightAuto', 'bool', null, 'h.flightAuto'],
-    ['flights.api_key', 'f.flightKey', 'flightkey', null, 'h.flightKey'],
     ['flights.list', 'f.flightList', 'flights', null, 'h.flights'],
+    ['flights.auto_show', 'f.flightAuto', 'bool', null, 'h.flightAuto'],
+    ['#adv'],
+    ['flights.api_key', 'f.flightKey', 'flightkey', null, 'h.flightKey'],
     ['#demo', 'f.flightDemo', 'flightdemo', null, 'h.flightDemo'],
+  ],
+  formRadar: [
+    ['radar.radius_km', 'f.radarRange', 'preset', { v: [25, 50, 100, 150, 250], fmt: n => n + ' km', min: 10, max: 250, unit: 'km' }, 'h.radar'],
+    ['radar.theme', 'f.radarTheme', 'select', [['phosphor', 'o.thPhosphor'], ['amber', 'o.thAmber'], ['atc', 'o.thAtc'], ['tactical', 'o.thTactical'], ['night', 'o.thNight']]],
+    ['#adv'],
+    ['radar.place', 'f.radarPlace', 'radarplace'],
+    ['radar.night_auto', 'f.radarNight', 'bool', null, 'h.radarNight'],
+    ['radar.units', 'f.radarUnits', 'select', [['aviation', 'o.aviation'], ['metric', 'o.metricUnits']]],
+  ],
+  formYoutube: [
+    ['#status', 'yt.status', 'ytstatus'],
+    ['sponsor.enabled', 'f.ytOn', 'bool', null, 'h.ytOn', ytOk],
+    ['#devices', 'yt.devices', 'ytdevices', null, null, ytOk],
+    ['#add', 'yt.add', 'ytadd', null, 'yt.howto', ytOk],
+    ['#adv'],
+    ['sponsor.categories', 'yt.cats', 'cats', null, 'h.ytCats', ytOk],
+    ['sponsor.mute_ads', 'f.ytMute', 'bool', null, null, ytOk],
+    ['sponsor.skip_ads', 'f.ytSkipAds', 'bool', null, null, ytOk],
+    ['sponsor.auto_play', 'f.ytAuto', 'bool', null, null, ytOk],
+    ['#offset', 'yt.offset', 'ytoffset', null, 'h.ytOffset', () => ytOk() && cfg.sponsor.devices.length > 0],
   ],
   formSchedule: [
     ['schedule.night_enabled', 'f.night', 'bool'],
     ['schedule.night_off', 'f.nightOff', 'time', null, null, when('schedule.night_enabled')],
     ['schedule.night_on', 'f.nightOn', 'time', null, null, when('schedule.night_enabled')],
-    ['schedule.night_days', 'f.days', 'days', null, 'h.days', when('schedule.night_enabled')],
-    ['schedule.touch_wake_min', 'f.touchWake', 'preset', { v: [2, 5, 10, 30, 60], fmt: m => m + ' min', min: 1, max: 120, unit: 'min' }, 'h.touchWake'],
     ['schedule.sun_follow', 'f.sunFollow', 'bool', null, 'h.sunFollow'],
     ['schedule.sun_max', 'f.sunMax', 'pct', [5, 100, 5, 100], null, () => tgt().schedule.sun_follow],
     ['schedule.sun_min', 'f.sunMin', 'pct', [5, 100, 5, 30], 'h.sunMin', () => tgt().schedule.sun_follow],
     ['schedule.brightness', 'f.brightness', 'points', null, null, () => !tgt().schedule.sun_follow],
     ['#adv'],
+    ['schedule.night_days', 'f.days', 'days', null, 'h.days', when('schedule.night_enabled')],
+    ['schedule.touch_wake_min', 'f.touchWake', 'preset', { v: [2, 5, 10, 30, 60], fmt: m => m + ' min', min: 1, max: 120, unit: 'min' }, 'h.touchWake'],
     ['schedule.method', 'f.method', 'select', [['auto', 'o.auto'], ['hardware', 'o.ddc'], ['software', 'o.software']]],
   ],
   formSystem: [
     ['system.language', 'f.language', 'select', LANGS.map(l => [l, '=' + LANG_NAMES[l]])],
     ['name', 'f.name', 'text', () => tr('defaultName'), 'h.name'],
-    ['system.theme', 'f.theme', 'select', [['auto', 'o.themeAuto'], ['light', 'o.light'], ['dark', 'o.dark']], 'h.theme'],
     ['greeting', 'f.greeting', 'text', () => tr('hello'), 'h.greeting'],
-    ['greet_on_boot', 'f.greetOnBoot', 'bool', null, 'h.greetOnBoot'],
     ['#adv'],
+    ['system.theme', 'f.theme', 'select', [['auto', 'o.themeAuto'], ['light', 'o.light'], ['dark', 'o.dark']], 'h.theme'],
+    ['greet_on_boot', 'f.greetOnBoot', 'bool', null, 'h.greetOnBoot'],
     ['#tz', 'f.systemZone', 'systz', null, 'h.systemZone'],
   ],
 };
@@ -255,6 +310,7 @@ function control([path, , type, opt]) {
     if (target) save(); // another screen's look: not this page's
     else if (path === 'system.language' || path === 'name') save(() => applyLang(cfg.system.language));
     else if (path === 'system.theme') { applyTheme(x); save(); }
+    else if (path === 'sponsor.enabled') save(() => setTimeout(loadYoutube, 1500));
     else save();
     if ((type === 'bool' || type === 'select') && path !== 'system.language') renderForms(); // fields that depend on it appear or go
   };
@@ -285,8 +341,25 @@ function control([path, , type, opt]) {
       if (!access) loadAccess().then(a => z.fill(a?.timezone || ''));
       return z.el;
     }
-    case 'albums': case 'days': {
-      const items = type === 'days' ? T.daysShort.map((d, i) => [i, cap(d)]) : albums.map(a => [a.name, `${a.name} (${a.count})`]);
+    case 'menu': { // the home menu's buttons: tick to show, arrows to reorder
+      const ALL = ['pause', 'hide', 'off', 'settings', 'weather', 'calendar', 'flight', 'radar'], NAME = { pause: 'm.pause', hide: 's.hide', off: 's.off', settings: 's.settings', weather: 's.weather', calendar: 's.calendar', flight: 's.flight', radar: 's.radar' };
+      const d = el('div', { className: 'pts' });
+      const draw = () => {
+        const on = Array.isArray(getP(o, path)) ? getP(o, path) : ['pause', 'hide', 'off', 'settings', 'weather', 'calendar', 'flight'];
+        const rows = [...on.filter(x => ALL.includes(x)), ...ALL.filter(x => !on.includes(x))];
+        const put = (order, ticked) => { set(order.filter(x => ticked.has(x))); };
+        const tick = new Set(on);
+        d.replaceChildren(...rows.map((id, i) => el('div', { className: 'row' },
+          el('input', { type: 'checkbox', className: 'sw', checked: tick.has(id), onchange: e => { e.target.checked ? tick.add(id) : tick.delete(id); put(rows, tick); } }),
+          el('span', { className: 'grow', textContent: label(NAME[id]) }),
+          el('button', { type: 'button', className: 'ghost icon', textContent: '↑', disabled: i === 0, title: tr('o.up'), onclick: () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; put(rows, tick); draw(); } }),
+          el('button', { type: 'button', className: 'ghost icon', textContent: '↓', disabled: i === rows.length - 1, title: tr('o.down'), onclick: () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; put(rows, tick); draw(); } }))));
+      };
+      draw();
+      return d;
+    }
+    case 'albums': case 'days': case 'cats': {
+      const items = type === 'days' ? T.daysShort.map((d, i) => [i, cap(d)]) : type === 'cats' ? SPONSOR_CATS.map(k => [k, tr('cat.' + k)]) : albums.map(a => [a.name, `${a.name} (${a.count})`]);
       const d = el('div', { className: 'chips' });
       if (!items.length) d.append(el('span', { className: 'small', textContent: tr('noAlbums') }));
       items.forEach(([k, l]) => d.append(el('label', { className: 'chip' }, el('input', { type: 'checkbox', checked: v.includes(k),
@@ -333,8 +406,38 @@ function control([path, , type, opt]) {
     }
     case 'flightdemo': return el('button', { type: 'button', className: 'ghost', textContent: tr('fl.preview'),
       onclick: () => api('/api/screen/flight-demo', {}).then(() => toast(tr('fl.previewOn'))).catch(e => toast(e.message)) });
-    case 'place':
-      return placeSearch(p => { o.weather.place = p.name; o.weather.lat = p.latitude; o.weather.lon = p.longitude; save(); }, v || ' ');
+    case 'ytstatus': {
+      if (!ytState) return el('span', { className: 'small', textContent: '…' });
+      return el('span', { className: 'small mono', textContent: tr(!ytState.available ? 'yt.na' : ytState.running ? 'yt.running' : 'yt.stopped') });
+    }
+    case 'ytdevices': {
+      const devs = o.sponsor.devices;
+      if (!devs.length) return el('p', { className: 'small', textContent: tr('yt.none') });
+      return el('div', { className: 'pts' }, ...devs.map(d => el('div', { className: 'row' }, el('span', { className: 'grow', textContent: d.name }),
+        el('button', { type: 'button', className: 'ghost', textContent: tr('remove'),
+          onclick: () => api('/api/sponsor/device/' + encodeURIComponent(d.screen_id), undefined, 'DELETE').then(ytRefresh).catch(e => toast(e.message)) }))));
+    }
+    case 'ytadd': { // the TV shows a 12-digit code under YouTube > Settings > Link with TV code
+      const inp = el('input', { inputMode: 'numeric', autocomplete: 'off', maxLength: 17, placeholder: '000 000 000 000', className: 'grow mono' });
+      const go = el('button', { type: 'button', textContent: tr('yt.pair'), onclick: async () => {
+        if (inp.value.replace(/[\s-]/g, '').length !== 12) return toast(errText('badcode'));
+        go.disabled = true;
+        try { await api('/api/sponsor/pair', { code: inp.value }); toast(tr('yt.paired')); await ytRefresh(); }
+        catch (e) { toast(e.message); go.disabled = false; }
+      } });
+      return el('div', { className: 'row ytadd' }, inp, go);
+    }
+    case 'ytoffset': return el('div', { className: 'pts' }, ...o.sponsor.devices.map(d => el('div', { className: 'row' },
+      el('span', { className: 'grow', textContent: d.name }), numBox(d.offset || 0, 0, 5000, 'ms', x => { d.offset = x; save(); }))));
+    case 'radarplace': {
+      const r = o.radar, d = el('div', { className: 'place' });
+      const cur = el('p', { className: 'small', textContent: r.place || (r.lat || r.lon ? r.lat.toFixed(2) + ', ' + r.lon.toFixed(2) : tr('f.radarSame')) });
+      const same = el('button', { type: 'button', className: 'ghost', textContent: tr('f.radarSame'), hidden: !(r.place || r.lat || r.lon),
+        onclick: () => { r.place = ''; r.lat = 0; r.lon = 0; save(); draw(); } });
+      d.append(cur, same, placeSearch(p => { r.place = p.name; r.lat = p.latitude; r.lon = p.longitude; save(); draw(); }, ''));
+      return d;
+    }
+    case 'place':      return placeSearch(p => { o.weather.place = p.name; o.weather.lat = p.latitude; o.weather.lon = p.longitude; save(); }, v || ' ');
   }
 }
 // a time: the phone's own picker; on the frame's screen (whose browser has none that works) − / + buttons
@@ -505,26 +608,24 @@ function renderForms() {
     box.replaceChildren();
     if (many && per) box.append(targetPicker());
     if (target && !per) { box.append(el('p', { className: 'small', textContent: tr('for.frameOnly') })); continue; }
-    let into = box; // after '#adv': inside a folded "Advanced" section
+    const into = box;
     for (const f of fields) {
       if (target && NOT_PER_SCREEN.has(f[0])) continue;
-      if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]) })); continue; }
-      if (f[0] === '#adv') {
-        const d = el('details', { className: 'adv', open: !!advOpen[id], ontoggle: () => advOpen[id] = d.open }, el('summary', { textContent: tr('adv') }));
-        box.append(d); into = d; continue;
+      if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]), dataset: { sec: f[1] } })); continue; }
+      if (f[0] === '#adv') { // the rest shows only with "Advanced settings" on
+        if (!advOn) break;
+        box.append(el('h2', { className: 'advh', textContent: tr('adv') })); continue;
       }
       if (f[5] && !f[5]()) continue; // shown only with another setting
-      const row = el('div', { className: 'field' }, el('label', { textContent: tr(f[1]) }), el('div', {}, control(f)));
+      const row = el('div', { className: ['ytdevices', 'ytadd', 'ytoffset', 'cats'].includes(f[2]) ? 'field stack' : 'field' }, el('label', { textContent: tr(f[1]) }), el('div', {}, control(f)));
       if (f[4]) row.append(el('div', { className: 'hint', textContent: tr(f[4]) }));
       const near = /^(clock|weather|calendar)\.position$/.test(f[0]) ? sharing(f[0]) : [];
       if (near.length) row.append(el('div', { className: 'hint warn', textContent: tr('h.shared', { w: near.join(', ') }) }));
       into.append(row);
     }
-    box.querySelectorAll('details.adv').forEach(d => d.childElementCount < 2 && d.remove()); // nothing advanced to show
   }
   brief();
 }
-const advOpen = {};
 // a long help text shows its first sentence; "More" shows the rest
 function brief(root = document) {
   root.querySelectorAll('.hint, p.small[data-t]').forEach(h => {
@@ -664,6 +765,13 @@ async function loadWifi() {
   $('#wifiErr').textContent = w.busy ? tr('connecting') : errText(w.error || '');
   loadWifi.t = setTimeout(loadWifi, w.busy ? 2000 : 10000);
 }
+// 👁 button that shows or hides a password field's text
+function showPw(pw) {
+  const b = el('button', { type: 'button', className: 'ghost', textContent: '👁', title: tr('pw.show') });
+  b.onpointerdown = e => e.preventDefault(); // keep the field (and the on-screen keyboard) focused
+  b.onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; b.classList.toggle('on', pw.type === 'text'); };
+  return b;
+}
 // a list of networks to join; done() after a connect request
 function wifiList(ul, done) {
   ul.replaceChildren(el('li', { className: 'small', textContent: tr('wifi.searching') }));
@@ -673,7 +781,7 @@ function wifiList(ul, done) {
       const go = async () => { await api('/api/wifi/connect', { ssid: n.ssid, password: pw.value }); toast(tr('connecting')); done?.(); };
       pw.onkeydown = e => e.key === 'Enter' && go();
       return el('li', { className: n.active ? 'on' : '' }, el('span', { className: 'grow', textContent: n.ssid },
-        el('span', { className: 'small mono', textContent: ` ${n.secure ? '🔒' : ''} ${n.signal}%` })), pw, el('button', { textContent: tr('connect'), onclick: go }));
+        el('span', { className: 'small mono', textContent: ` ${n.secure ? '🔒' : ''} ${n.signal}%` })), pw, n.secure ? showPw(pw) : '', el('button', { textContent: tr('connect'), onclick: go }));
     }));
     if (!list?.length) ul.replaceChildren(el('li', { className: 'small', textContent: tr('wifi.noneFound') }));
   }).catch(e => ul.replaceChildren(el('li', { className: 'err', textContent: e.message })));
@@ -964,12 +1072,23 @@ async function start() {
   $('#shell').hidden = false; $('#remote').hidden = onScreen;
   applyLang(cfg.system.language);
   tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : location.hash === '#wifi' ? 'network' : 'photos';
+  if (!tabShown(tab)) tab = 'clock';
+  document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
   renderTabs();
   await loadPhotos().catch(() => {});
   renderForms();
   openTab(tab);
+  const sec = new URLSearchParams(location.search).get('section'); // e.g. the radar button on the screen: open at that section
+  if (sec) document.querySelector('[data-sec="sec.' + sec + '"]')?.scrollIntoView();
   const es = new EventSource('/api/events');
-  es.addEventListener('wifi', () => !$('[data-tab=network]').hidden && loadWifi());
+  es.addEventListener('wifi', e => { setOfflineNet(JSON.parse(e.data)); !$('[data-tab=network]').hidden && loadWifi(); });
+// offline: the internet pages are greyed out (CSS: body.offline-net)
+function setOfflineNet(w) {
+  const off = !!w && !w.online;
+  document.body.classList.toggle('offline-net', off); $('#offBanner').hidden = !off;
+  $('#openGroup').hidden = off; // no other device can reach the frame without a network
+}
+api('/api/wifi').then(setOfflineNet).catch(() => {});
   es.addEventListener('config', e => { const c = JSON.parse(e.data); if (c.system.language !== LANG) { cfg = c; applyLang(c.system.language); } });
 }
 (async function boot() {

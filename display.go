@@ -32,6 +32,7 @@ type Display struct {
 	sleptAt   time.Time
 	wakeUntil time.Time
 	manualOff bool
+	dark      bool // it is night (see darkNow): the radar's night theme
 }
 
 func newDisplay(cfg *ConfigStore, hub *Hub) *Display {
@@ -42,6 +43,15 @@ func parseHM(s string) int {
 	var h, m int
 	fmt.Sscanf(s, "%d:%d", &h, &m)
 	return h*60 + m
+}
+
+// darkNow: it is night outside: the sun is down at the weather place, or, with no place, the
+// night schedule is on. Brightness plays no part (a dim daytime setting is not night).
+func darkNow(c Config, t time.Time) bool {
+	if c.Weather.Lat != 0 || c.Weather.Lon != 0 {
+		return sunElevation(t, c.Weather.Lat, c.Weather.Lon) < -0.833
+	}
+	return nightNow(c, t)
 }
 
 // nightNow: true if the screen should be off at time t.
@@ -168,7 +178,9 @@ func (d *Display) Tick() {
 	if wantOn {
 		hw = level
 	}
-	changed := wantOn != d.on || hw != d.level
+	dark := darkNow(c, now)
+	changed := wantOn != d.on || hw != d.level || dark != d.dark
+	d.dark = dark
 	goSleep, goWake := sleep && !wantOn && !d.asleep, d.asleep && wantOn
 	if goSleep || goWake {
 		d.asleep, d.sleptAt = goSleep, now
@@ -240,7 +252,7 @@ func ddcIsOn() (on, ok bool) {
 func (d *Display) State() map[string]any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return map[string]any{"on": d.on, "level": d.level, "soft": d.soft, "hardware": d.ddc}
+	return map[string]any{"on": d.on, "level": d.level, "soft": d.soft, "hardware": d.ddc, "dark": d.dark}
 }
 
 // screenDisplay: what a screen shows for the display. An independent screen follows its own
@@ -251,7 +263,7 @@ func (a *App) screenDisplay(ps *PairedScreen) map[string]any {
 	}
 	c, now := a.cfg.Get().ForScreen(ps), time.Now()
 	l := levelNow(c, now)
-	return map[string]any{"on": !nightNow(c, now), "level": l, "soft": l, "hardware": false, "own": true}
+	return map[string]any{"on": !nightNow(c, now), "level": l, "soft": l, "hardware": false, "own": true, "dark": darkNow(c, now)}
 }
 
 func wlCmd(name string, args ...string) *exec.Cmd {

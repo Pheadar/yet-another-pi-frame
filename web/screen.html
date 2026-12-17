@@ -35,11 +35,18 @@
   <div id="fBar"></div>
 </div>
 
+<div id="radar" hidden>
+  <canvas id="rCanvas"></canvas>
+  <button id="rBack" data-icon="back"></button>
+  <button id="rGear" data-icon="gear"></button>
+</div>
+
 <div class="ov" id="ovCal"></div>
 <div class="ov" id="ovClock"><div id="time"></div><div id="date"></div></div>
-<div class="ov" id="ovWeather"><div id="wNow"><span id="wIcon"></span><span id="wTemp"></span></div><div id="wMore"></div><div id="wExtra" hidden></div></div>
+<div class="ov" id="ovWeather"><div id="wNow"><span id="wIcon"></span><span id="wTemp"></span><span id="wDrop" hidden></span></div><div id="wMore"></div><div id="wExtra" hidden></div></div>
 <div class="ov" id="caption"></div>
 
+<button id="reconnect" class="corner-reconnect" hidden data-t="s.reconnect"></button>
 <div id="controls" hidden>
   <button data-cmd="pause" id="cPause" data-icon="pause"></button>
   <button data-cmd="hide"><span data-icon="hide"></span><span class="lbl" id="cHide"></span></button>
@@ -48,15 +55,18 @@
   <button data-cmd="weather"><span data-icon="partly"></span><span class="lbl" id="cWeather"></span></button>
   <button data-cmd="calendar"><span data-icon="cal"></span><span class="lbl" id="cCal"></span></button>
   <button data-cmd="flight" hidden id="cFlightB"><span data-icon="plane"></span><span class="lbl" id="cFlight"></span></button>
+  <button data-cmd="radar" hidden id="cRadarB"><span data-icon="radar"></span><span class="lbl" id="cRadar"></span></button>
 </div>
 
 <div class="card" id="setup" hidden>
+  <button id="setupClose" class="close">✕</button>
   <h1></h1>
   <div class="steps">
     <div><img id="wifiQr" alt=""><p id="setupStep1"></p><p class="small" id="setupPass"></p></div>
-    <div><p id="setupStep2"></p><button id="setupHere"></button></div>
+    <div><p id="setupStep2"></p><p class="small" data-t="wp.fallback"></p><button id="setupHere"></button></div>
   </div>
   <p class="err" id="setupErr"></p>
+  <button id="stayOff" class="ghost" data-t="s.stayOff"></button>
 </div>
 
 <div id="greeting" hidden><div></div></div>
@@ -67,6 +77,7 @@
 <script src="/static/pointer.js"></script>
 <script src="/static/osk.js"></script>
 <script src="/static/events.js"></script>
+<script src="/static/radar.js"></script>
 <script src="/static/screen.js"></script>
 </body>
 </html>

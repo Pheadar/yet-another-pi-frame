@@ -21,6 +21,8 @@ You need a Raspberry Pi 4 or newer, a microSD card and an HDMI screen. A touchsc
    It downloads the latest release, checks its signatures, installs everything and restarts.
 3. The screen says **Hello** and walks you through language, Wi-Fi (only if offline), a password, your place (for weather and time zone) and who can reach the settings. You can do this from a phone too: the screen shows the address and a one-time code.
 
+The setup also installs iSponsorBlockTV in `/opt/isponsorblocktv` (off until you turn on "Skip sponsors on YouTube" in the YouTube tab and link a TV there). The TVs and the frame must be on the same network.
+
 Everything else (photos, overlays, night schedule, Wi-Fi, access, backups) is in the settings, on the screen or from any phone or PC at home.
 
 ## Windows, macOS, Linux

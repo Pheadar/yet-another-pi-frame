@@ -26,9 +26,9 @@ echo 'DPkg::Lock::Timeout "1800";' > /etc/apt/apt.conf.d/90frame-lock
 apt-get update
 [ -n "$UPDATE" ] || apt-get -y full-upgrade
 apt-get -y install --no-install-recommends \
-  cage cog wlopm wlr-randr grim ddcutil i2c-tools network-manager avahi-daemon \
+  cage cog wlopm wlr-randr grim ddcutil i2c-tools iw network-manager avahi-daemon \
   fonts-dejavu-core fonts-noto-color-emoji fonts-ibm-plex \
-  unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client
+  unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client python3-venv
 # not needed on a frame
 systemctl disable --now triggerhappy.service 2>/dev/null || true
 
@@ -37,15 +37,16 @@ id frame &>/dev/null || useradd -m -s /usr/sbin/nologin -c "the frame" frame
 for g in video render input i2c netdev; do getent group $g >/dev/null && usermod -aG $g frame; done
 loginctl enable-linger frame
 FRAME_UID=$(id -u frame)
-# claude: remote helper account (SSH key only), LOCKED by default.
+# claude: remote helper account (SSH key only), LOCKED by default. An update leaves it as it was
+# (it may be unlocked for the remote session running that update); a fresh install locks it.
 # Unlock:  sudo usermod -e '' claude    Lock:  sudo usermod -e 1 claude
 if [ -f keys/claude.pub ]; then
-  id claude &>/dev/null || useradd -m -s /bin/bash -c "Claude Code helper" claude
+  NEWC=; id claude &>/dev/null || { useradd -m -s /bin/bash -c "Claude Code helper" claude; NEWC=1; }
   install -d -m700 -o claude -g claude /home/claude/.ssh
   install -m600 -o claude -g claude keys/claude.pub /home/claude/.ssh/authorized_keys
   passwd -l claude >/dev/null
   echo "claude ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/claude && chmod 440 /etc/sudoers.d/claude
-  usermod -e 1 claude
+  if [ -z "$UPDATE" ] || [ -n "$NEWC" ]; then usermod -e 1 claude; fi
 fi
 # owner's keys for the login user that Raspberry Pi Imager created
 if [ -f keys/owner.pub ] && [ -n "${SUDO_USER:-}" ]; then
@@ -71,6 +72,13 @@ install -m644 files/frame-update.service files/frame-update.timer /etc/systemd/s
 # SSH on/off from the settings (the app only asks; this root helper does it)
 install -m755 files/frame-access.sh /usr/local/sbin/frame-access
 install -m644 files/frame-access.service files/frame-access.path /etc/systemd/system/
+
+say "YouTube sponsor skipper (iSponsorBlockTV, started from the settings)"
+id sponsorblock &>/dev/null || useradd -r -M -s /usr/sbin/nologin -G frame -c "iSponsorBlockTV" sponsorblock
+install -d -m770 -o frame -g frame /data/sponsorblock
+[ -d /opt/isponsorblocktv ] || python3 -m venv /opt/isponsorblocktv
+/opt/isponsorblocktv/bin/pip install --quiet --upgrade pip isponsorblocktv || echo "!! iSponsorBlockTV could not be installed (no network?): the YouTube settings stay unavailable"
+install -m644 files/frame-sponsorblock.service /etc/systemd/system/frame-sponsorblock.service
 
 say "Factory reset helper"
 install -m755 files/frame-reset.sh /usr/local/sbin/frame-reset
@@ -179,7 +187,19 @@ ufw allow in on tailscale0 comment 'Tailscale'
 ufw allow in on wlan0 from 10.42.0.0/24 to any port 80 proto tcp comment 'setup hotspot page'
 ufw allow in on wlan0 to any port 67 proto udp comment 'setup hotspot DHCP'
 ufw allow in on wlan0 to any port 53 comment 'setup hotspot DNS'
+# phones' HTTPS "is there internet?" check must fail at once, not time out, so they look at the HTTP one
+ufw reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp comment 'setup hotspot: no HTTPS'
+# the captive DNS answers 192.0.2.1 (see files/captive.conf); hand that address to the frame itself
+if ! grep -q 'frame: setup hotspot' /etc/ufw/before.rules; then
+  { printf '%s\n' '# frame: setup hotspot captive address' '*nat' ':PREROUTING ACCEPT [0:0]' \
+      '-A PREROUTING -i wlan0 -s 10.42.0.0/24 -d 192.0.2.1 -p tcp -j DNAT --to-destination 10.42.0.1' 'COMMIT'
+    cat /etc/ufw/before.rules; } > /etc/ufw/before.rules.new && mv /etc/ufw/before.rules.new /etc/ufw/before.rules
+fi
 ufw --force enable
+ufw reload >/dev/null
+
+# write everything to the card now: a power cut soon after an update must not leave an empty binary
+sync
 
 say "the frame $VERSION installed."
 [ -n "$UPDATE" ] || echo "Restart to begin:  sudo reboot"

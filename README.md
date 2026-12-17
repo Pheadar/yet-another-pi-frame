@@ -19,7 +19,10 @@ It was built for a **Raspberry Pi 4 with a touchscreen attached**, and that is w
 - **Clock and weather** overlays, plus a forecast page with 24-hour and 7-day charts (Open-Meteo, no key).
 - **Calendar** of birthdays, visits and holidays, with a countdown badge.
 - **Flights:** add a flight number and the screen follows the plane on a map until it lands.
+- **Radar:** live aircraft around a place you choose, with airports, terrain and several colour themes.
+- **YouTube on TVs (Pi only):** skips sponsor segments and ads on TVs you link to the frame, using [iSponsorBlockTV](https://github.com/dmunozv04/iSponsorBlockTV); pair a TV from the settings with its "Link with TV code".
 - **Several screens:** any old tablet or TV browser can become a mirrored or independent second frame.
+- **Works offline too:** if the Wi-Fi is gone it keeps showing photos, and you can choose to stay offline until you tap reconnect.
 - **Night schedule:** screen off at night, or brightness that follows sunset and sunrise.
 - **Touch first**, with an on-screen keyboard; English, Portuguese (Portugal) and Romanian; light and true-black dark.
 - **Looks after itself:** signed daily updates, OS security updates, settings snapshots, recovery from power cuts.
@@ -44,6 +47,12 @@ Yet Another Pi Frame is a hobby project that I designed and directed, with most 
 - [INSTALL.md](INSTALL.md): Raspberry Pi, Windows, macOS, Linux, Docker, phones
 - [SECURITY.md](SECURITY.md): what it protects against, and its limits
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): architecture, layout, building, releasing
+
+## Third-party data
+
+The radar page's aircraft outlines are [Plane Watch's silhouettes](https://github.com/plane-watch/pw-silhouettes) (CC BY-NC-SA 4.0). They are not part of this repository or its binary and not covered by its MIT licence: each frame downloads one on first use and caches it under `<data>/radar/silhouettes/`.
+
+The radar's "Tactical CRT" theme uses the font [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono) (Carrois Type Design, SIL Open Font License 1.1), bundled in `web/fonts/` with its `OFL.txt`. The OFL allows bundling and redistributing the font with software, provided the licence text travels with it and the font is not sold on its own.
 
 ## License
 
