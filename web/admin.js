@@ -221,9 +221,9 @@ const FORMS = {
   ],
   formRadar: [
     ['radar.radius_km', 'f.radarRange', 'preset', { v: [25, 50, 100, 150, 250], fmt: n => n + ' km', min: 10, max: 250, unit: 'km' }, 'h.radar'],
+    ['radar.theme', 'f.radarTheme', 'select', [['phosphor', 'o.thPhosphor'], ['amber', 'o.thAmber'], ['atc', 'o.thAtc'], ['tactical', 'o.thTactical'], ['night', 'o.thNight']]],
     ['#adv'],
     ['radar.place', 'f.radarPlace', 'radarplace'],
-    ['radar.theme', 'f.radarTheme', 'select', [['phosphor', 'o.thPhosphor'], ['amber', 'o.thAmber'], ['atc', 'o.thAtc'], ['tactical', 'o.thTactical'], ['night', 'o.thNight']]],
     ['radar.night_auto', 'f.radarNight', 'bool', null, 'h.radarNight'],
     ['radar.units', 'f.radarUnits', 'select', [['aviation', 'o.aviation'], ['metric', 'o.metricUnits']]],
   ],
