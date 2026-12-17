@@ -40,6 +40,7 @@ type WiFi struct {
 	scanCache []Network
 	lastError string
 	busy      bool
+	stayOff   bool // the user chose to stay offline: no hotspot, no reconnect attempts until Reconnect
 }
 
 func nmcli(args ...string) (string, error) {
@@ -150,7 +151,7 @@ func (w *WiFi) Scan() []Network {
 func (w *WiFi) Status() map[string]any {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "online": online(), "wps": wpsAvailable()}
+	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "online": online(), "wps": wpsAvailable(), "stay_offline": w.stayOff}
 	if out, err := nmcli("-t", "-f", "ACTIVE,SSID,SIGNAL,FREQ,RATE", "device", "wifi", "list", "--rescan", "no"); err == nil {
 		for _, l := range strings.Split(out, "\n") {
 			if f := splitTerse(l); len(f) == 5 && f[0] == "yes" {
@@ -242,6 +243,9 @@ func (w *WiFi) Connect(ssid, pass string) {
 		if err != nil && wasHotspot {
 			w.startHotspot()
 		} else if err == nil {
+			w.mu.Lock()
+			w.stayOff = false
+			w.mu.Unlock()
 			w.onConnected()
 		}
 		w.hub.Broadcast("wifi", w.Status())
@@ -264,6 +268,40 @@ const (
 	homeRetry    = 5 * time.Minute   // how often the hotspot tries the saved home network again
 )
 
+// wifiSnap is what the Watch loop knows at one check.
+type wifiSnap struct {
+	hotspot, busy, stayOff, online bool
+	offlineFor                     time.Duration // continuous time offline, 0 when online
+}
+
+type wifiAct int
+
+const (
+	actNone wifiAct = iota
+	actOnline
+	actStartHotspot
+)
+
+// decideWifi is the Watch loop's rule: nothing while busy, on the hotspot, or staying
+// offline on purpose; online when a connection works; the hotspot only after the grace.
+func decideWifi(s wifiSnap) wifiAct {
+	switch {
+	case s.busy, s.hotspot, s.stayOff:
+		return actNone
+	case s.online:
+		return actOnline
+	case s.offlineFor >= offlineGrace:
+		return actStartHotspot
+	}
+	return actNone
+}
+
+// retryDue: while the hotspot is up, leave it to try the home network again only when the
+// interval has passed and no phone is using the hotspot.
+func retryDue(since time.Duration, clients int) bool {
+	return since >= homeRetry && clients == 0
+}
+
 // Watch: when offline for a while (the network may just be restarting), open the setup
 // hotspot. While it is up, try the saved home network again now and then.
 func (w *WiFi) Watch() {
@@ -272,70 +310,116 @@ func (w *WiFi) Watch() {
 		return
 	}
 	time.Sleep(45 * time.Second) // give saved networks time to connect
-	var offlineSince time.Time
-	nextRetry := time.Now().Add(homeRetry)
+	var offlineSince, hotspotSince time.Time
 	for {
-		wait := onlineEvery
 		w.mu.Lock()
-		hs, busy := w.hotspot, w.busy
+		snap := wifiSnap{hotspot: w.hotspot, busy: w.busy, stayOff: w.stayOff}
 		w.mu.Unlock()
+		wait := onlineEvery
 		switch {
-		case busy:
-			wait = offlineEvery
-		case hs:
+		case snap.hotspot:
 			wait = hotspotEvery
-			if time.Now().After(nextRetry) {
-				nextRetry = time.Now().Add(homeRetry)
+			if hotspotSince.IsZero() {
+				hotspotSince = time.Now()
+			}
+			if retryDue(time.Since(hotspotSince), hotspotClients()) {
+				hotspotSince = time.Now()
 				w.retryHome()
 			}
-		case online():
-			offlineSince = time.Time{}
-			w.onConnected()
-		default:
+		case snap.busy:
 			wait = offlineEvery
-			if offlineSince.IsZero() {
-				offlineSince = time.Now()
-			}
-			if time.Since(offlineSince) >= offlineGrace {
-				log.Print("wifi: offline for a while, starting hotspot")
+		case snap.stayOff:
+			offlineSince, hotspotSince = time.Time{}, time.Time{}
+		default:
+			snap.online = online()
+			if snap.online {
 				offlineSince = time.Time{}
+			} else {
+				wait = offlineEvery
+				if offlineSince.IsZero() {
+					offlineSince = time.Now()
+				}
+				snap.offlineFor = time.Since(offlineSince)
+			}
+			switch decideWifi(snap) {
+			case actOnline:
+				w.onConnected()
+			case actStartHotspot:
+				log.Print("wifi: offline for a while, starting hotspot")
+				offlineSince, hotspotSince = time.Time{}, time.Now()
 				if err := w.startHotspot(); err != nil {
 					log.Printf("wifi: hotspot: %v", err)
 				}
-				nextRetry = time.Now().Add(homeRetry)
 			}
 		}
 		time.Sleep(wait)
 	}
 }
 
-// retryHome leaves the setup hotspot for a moment to join the saved home network. If that
-// fails, the hotspot comes back. Skipped while a phone is using the hotspot.
-func (w *WiFi) retryHome() {
-	if hotspotClients() > 0 {
-		return
-	}
+// joinHome brings wlan0 up on the best saved network and reports whether that worked.
+func (w *WiFi) joinHome() bool {
 	w.mu.Lock()
 	if w.busy {
 		w.mu.Unlock()
-		return
+		return false
 	}
 	w.busy = true
 	w.mu.Unlock()
-	w.stopHotspot()
-	time.Sleep(2 * time.Second)
+	if w.HotspotActive() {
+		w.stopHotspot()
+		time.Sleep(2 * time.Second)
+	}
 	nmcli("-w", "25", "device", "connect", wifiIface)
 	ok := online()
 	w.mu.Lock()
 	w.busy = false
 	w.mu.Unlock()
-	if ok {
+	return ok
+}
+
+// retryHome: from the hotspot, try the saved home network; back to the hotspot if that fails.
+func (w *WiFi) retryHome() {
+	if w.joinHome() {
 		log.Print("wifi: home network is back")
 		w.onConnected()
 	} else {
 		w.startHotspot()
 	}
 	w.hub.Broadcast("wifi", w.Status())
+}
+
+// StayOffline: no hotspot and no reconnect attempts until Reconnect (or a Wi-Fi network is
+// joined from the settings). Photos keep showing.
+func (w *WiFi) StayOffline() {
+	w.mu.Lock()
+	w.stayOff = true
+	w.mu.Unlock()
+	if w.HotspotActive() {
+		w.stopHotspot()
+	}
+	w.hub.Broadcast("wifi", w.Status())
+}
+
+// Reconnect: one try at the saved networks. If none answers, the frame stays offline.
+func (w *WiFi) Reconnect() {
+	w.mu.Lock()
+	if w.busy {
+		w.mu.Unlock()
+		return
+	}
+	w.stayOff, w.lastError = false, ""
+	w.mu.Unlock()
+	go func() {
+		if !w.joinHome() {
+			w.mu.Lock()
+			w.stayOff = true
+			w.lastError = "wifi_offline"
+			w.mu.Unlock()
+		} else {
+			w.onConnected()
+		}
+		w.hub.Broadcast("wifi", w.Status())
+	}()
 }
 
 // WPS starts the router's push-button pairing (wpa_supplicant). It joins the home network
