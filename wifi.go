@@ -65,18 +65,50 @@ func splitTerse(line string) []string {
 	return append(f, cur.String())
 }
 
-func online() bool {
-	out, err := nmcli("-t", "-f", "TYPE,STATE", "device")
-	if err != nil {
-		return false
-	}
+// onlineFrom reads `nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device` output. A Wi-Fi or
+// wired device counts when its state starts with "connected" ("connected", "connected
+// (site only)", "connected (externally)") and it is not the setup hotspot.
+func onlineFrom(out string) bool {
 	for _, l := range strings.Split(out, "\n") {
 		f := splitTerse(l)
-		if len(f) == 2 && (f[0] == "wifi" || f[0] == "ethernet") && f[1] == "connected" {
+		if len(f) < 4 {
+			continue
+		}
+		if (f[1] == "wifi" || f[1] == "ethernet") && strings.HasPrefix(f[2], "connected") && f[3] != hotspotCon {
 			return true
 		}
 	}
 	return false
+}
+
+// online: a working connection. Falls back to NetworkManager's own connectivity check
+// ("full" only: a hotspot or a LAN without internet must not count as online).
+func online() bool {
+	if out, err := nmcli("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"); err == nil && onlineFrom(out) {
+		return true
+	}
+	c, err := nmcli("-t", "networking", "connectivity")
+	return err == nil && c == "full"
+}
+
+// hotspotClients counts phones on the setup hotspot (iw station dump). If iw is missing
+// it reports 1, so the hotspot is never taken down blindly.
+func hotspotClients() int {
+	out, err := exec.Command("iw", "dev", wifiIface, "station", "dump").Output()
+	if err != nil {
+		return 1
+	}
+	return strings.Count(string(out), "Station ")
+}
+
+// wpsAvailable: the router's WPS button can be used only when wpa_supplicant's control
+// interface answers to this user (Pi OS with NetworkManager's wpa_supplicant backend).
+func wpsAvailable() bool {
+	if _, err := exec.LookPath("wpa_cli"); err != nil {
+		return false
+	}
+	out, err := exec.Command("wpa_cli", "-i", wifiIface, "ping").Output()
+	return err == nil && strings.Contains(string(out), "PONG")
 }
 
 func (w *WiFi) Scan() []Network {
@@ -118,7 +150,7 @@ func (w *WiFi) Scan() []Network {
 func (w *WiFi) Status() map[string]any {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "online": online()}
+	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "online": online(), "wps": wpsAvailable()}
 	if out, err := nmcli("-t", "-f", "ACTIVE,SSID,SIGNAL,FREQ,RATE", "device", "wifi", "list", "--rescan", "no"); err == nil {
 		for _, l := range strings.Split(out, "\n") {
 			if f := splitTerse(l); len(f) == 5 && f[0] == "yes" {
@@ -224,29 +256,124 @@ func (w *WiFi) onConnected() {
 	}
 }
 
-// Watch: at boot (and every few minutes) open the hotspot when offline.
+const (
+	offlineGrace = 150 * time.Second // offline this long (continuously) before the setup hotspot opens
+	offlineEvery = 20 * time.Second  // checks while offline
+	onlineEvery  = 3 * time.Minute   // checks while online
+	hotspotEvery = 30 * time.Second  // checks while the hotspot is up
+	homeRetry    = 5 * time.Minute   // how often the hotspot tries the saved home network again
+)
+
+// Watch: when offline for a while (the network may just be restarting), open the setup
+// hotspot. While it is up, try the saved home network again now and then.
 func (w *WiFi) Watch() {
 	if _, err := exec.LookPath("nmcli"); err != nil {
 		log.Print("wifi: nmcli not found, Wi-Fi management disabled")
 		return
 	}
 	time.Sleep(45 * time.Second) // give saved networks time to connect
+	var offlineSince time.Time
+	nextRetry := time.Now().Add(homeRetry)
 	for {
+		wait := onlineEvery
 		w.mu.Lock()
-		idle := !w.hotspot && !w.busy
+		hs, busy := w.hotspot, w.busy
 		w.mu.Unlock()
-		if idle {
-			if online() {
-				w.onConnected()
-			} else {
-				log.Print("wifi: offline, starting hotspot")
+		switch {
+		case busy:
+			wait = offlineEvery
+		case hs:
+			wait = hotspotEvery
+			if time.Now().After(nextRetry) {
+				nextRetry = time.Now().Add(homeRetry)
+				w.retryHome()
+			}
+		case online():
+			offlineSince = time.Time{}
+			w.onConnected()
+		default:
+			wait = offlineEvery
+			if offlineSince.IsZero() {
+				offlineSince = time.Now()
+			}
+			if time.Since(offlineSince) >= offlineGrace {
+				log.Print("wifi: offline for a while, starting hotspot")
+				offlineSince = time.Time{}
 				if err := w.startHotspot(); err != nil {
 					log.Printf("wifi: hotspot: %v", err)
 				}
+				nextRetry = time.Now().Add(homeRetry)
 			}
 		}
-		time.Sleep(3 * time.Minute)
+		time.Sleep(wait)
 	}
+}
+
+// retryHome leaves the setup hotspot for a moment to join the saved home network. If that
+// fails, the hotspot comes back. Skipped while a phone is using the hotspot.
+func (w *WiFi) retryHome() {
+	if hotspotClients() > 0 {
+		return
+	}
+	w.mu.Lock()
+	if w.busy {
+		w.mu.Unlock()
+		return
+	}
+	w.busy = true
+	w.mu.Unlock()
+	w.stopHotspot()
+	time.Sleep(2 * time.Second)
+	nmcli("-w", "25", "device", "connect", wifiIface)
+	ok := online()
+	w.mu.Lock()
+	w.busy = false
+	w.mu.Unlock()
+	if ok {
+		log.Print("wifi: home network is back")
+		w.onConnected()
+	} else {
+		w.startHotspot()
+	}
+	w.hub.Broadcast("wifi", w.Status())
+}
+
+// WPS starts the router's push-button pairing (wpa_supplicant). It joins the home network
+// without a password; if no connection comes, the setup hotspot returns.
+func (w *WiFi) WPS() {
+	w.mu.Lock()
+	if w.busy || !wpsAvailable() {
+		w.mu.Unlock()
+		return
+	}
+	w.busy, w.lastError = true, ""
+	wasHotspot := w.hotspot
+	w.mu.Unlock()
+	w.hub.Broadcast("wifi", w.Status())
+	go func() {
+		if wasHotspot {
+			w.stopHotspot()
+			time.Sleep(3 * time.Second)
+		}
+		out, err := exec.Command("wpa_cli", "-i", wifiIface, "wps_pbc").CombinedOutput()
+		ok := err == nil && strings.Contains(string(out), "OK")
+		for i := 0; ok && i < 24 && !online(); i++ { // up to two minutes for the join
+			time.Sleep(5 * time.Second)
+		}
+		ok = ok && online()
+		w.mu.Lock()
+		w.busy = false
+		if !ok {
+			w.lastError = "wps_failed"
+		}
+		w.mu.Unlock()
+		if ok {
+			w.onConnected()
+		} else if wasHotspot {
+			w.startHotspot()
+		}
+		w.hub.Broadcast("wifi", w.Status())
+	}()
 }
 
 func randomPass() string {

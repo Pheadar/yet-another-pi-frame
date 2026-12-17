@@ -26,7 +26,7 @@ echo 'DPkg::Lock::Timeout "1800";' > /etc/apt/apt.conf.d/90frame-lock
 apt-get update
 [ -n "$UPDATE" ] || apt-get -y full-upgrade
 apt-get -y install --no-install-recommends \
-  cage cog wlopm wlr-randr grim ddcutil i2c-tools network-manager avahi-daemon \
+  cage cog wlopm wlr-randr grim ddcutil i2c-tools iw network-manager avahi-daemon \
   fonts-dejavu-core fonts-noto-color-emoji fonts-ibm-plex \
   unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client python3-venv
 # not needed on a frame
