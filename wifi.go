@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log"
 	"net/netip"
 	"os/exec"
@@ -44,7 +45,17 @@ type WiFi struct {
 	stayOff   bool // the user chose to stay offline: no hotspot, no reconnect attempts until Reconnect
 }
 
+// wifiManaged: the frame runs the Wi-Fi only on the Pi. On a PC the network is its owner's:
+// never scanned, joined or turned into a hotspot, and taken as online.
+var wifiManaged = sync.OnceValue(func() bool {
+	_, err := exec.LookPath("nmcli")
+	return onPi() && err == nil
+})
+
 func nmcli(args ...string) (string, error) {
+	if !wifiManaged() {
+		return "", errors.ErrUnsupported
+	}
 	out, err := exec.Command("nmcli", args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -108,7 +119,7 @@ func hotspotClients() int {
 // Checked once: wpa_cli waits 10 s for an answer that never comes when the service's
 // private /tmp hides its reply socket, and the status is asked for often.
 var wpsAvailable = sync.OnceValue(func() bool {
-	if _, err := exec.LookPath("wpa_cli"); err != nil {
+	if _, err := exec.LookPath("wpa_cli"); err != nil || !wifiManaged() {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -154,9 +165,13 @@ func (w *WiFi) Scan() []Network {
 }
 
 func (w *WiFi) Status() map[string]any {
+	if !wifiManaged() {
+		return map[string]any{"managed": false, "online": true, "hotspot": false, "ssid": "", "error": "", "busy": false,
+			"stay_offline": false, "wps": false, "saved": []string{}}
+	}
 	// the lock covers only the fields: nmcli calls must never hold up the captive portal
 	w.mu.Lock()
-	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "stay_offline": w.stayOff}
+	st := map[string]any{"managed": true, "hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "stay_offline": w.stayOff}
 	hotspot, hsSSID, hsPass := w.hotspot, w.hsSSID, w.hsPass
 	w.mu.Unlock()
 	st["online"], st["wps"] = online(), wpsAvailable()
@@ -375,8 +390,10 @@ func retryDue(since time.Duration, clients int) bool {
 // Watch: when offline for a while (the network may just be restarting), open the setup
 // hotspot. While it is up, try the saved home network again now and then.
 func (w *WiFi) Watch() {
-	if _, err := exec.LookPath("nmcli"); err != nil {
-		log.Print("wifi: nmcli not found, Wi-Fi management disabled")
+	if !wifiManaged() {
+		if onPi() {
+			log.Print("wifi: nmcli not found, Wi-Fi management disabled")
+		}
 		return
 	}
 	time.Sleep(45 * time.Second) // give saved networks time to connect
