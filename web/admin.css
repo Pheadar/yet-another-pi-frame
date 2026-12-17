@@ -215,9 +215,8 @@ body.screen select[data-pick] { display: none; }
 .field.stack { grid-template-columns: 1fr; } .field.stack > label { justify-self: start; } .field.stack .hint { grid-column: 1; } .field.stack > div > .pts, .field.stack > div > .row { width: 100%; }
 .row.ytadd input { flex: 1; min-width: 11rem; max-width: 16rem; letter-spacing: .08em; }
 /* the "Advanced settings" switch at the foot of the menu, and the heading over advanced rows */
-#tabs .advsw { display: flex; align-items: center; gap: .6rem; margin-top: 1.2rem; padding: .7rem .75rem; border-top: 1px solid var(--line); color: var(--mut); font-size: .9rem; cursor: pointer; }
+#advsw { margin-left: .4rem; display: flex; align-items: center; gap: .6rem; color: var(--mut); font-size: .9rem; cursor: pointer; white-space: nowrap; }
 .advh { margin-top: 1.6rem; }
-@media (max-width: 820px), (orientation: portrait) and (max-width: 1000px) { html:not(.screen) #tabs .advsw { display: none; } html:not(.screen) #tabs.open .advsw { display: flex; } }
 
 /* offline: the pages that need the internet are greyed out in the settings menu */
 body.offline-net #tabs button[data-t="weather"], body.offline-net #tabs button[data-t="flights"], body.offline-net #tabs button[data-t="radar"], body.offline-net #tabs button[data-t="youtube"] { opacity: .35; pointer-events: none; }
