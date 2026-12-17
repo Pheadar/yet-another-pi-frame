@@ -265,6 +265,10 @@ async function loadWeather() {
     $('#wIcon').innerHTML = c.icons === 'none' ? '' : c.icons === 'color' ? EMOJI[kind] : svg(kind);
     $('#wIcon').style.color = c.icons === 'black' ? '#111' : c.icons === 'white' ? '#fff' : '';
     $('#wTemp').textContent = Math.round(w.temp) + u;
+    // rain chance as a drop that fills from the bottom (shown from 10 %)
+    const rp = Math.max(0, Math.min(100, +w.rain || 0)), DROP = 'M12 2.5C12 2.5 5 10.8 5 15.2a7 7 0 0 0 14 0C19 10.8 12 2.5 12 2.5z';
+    $('#wDrop').hidden = !(c.rain && rp >= 10);
+    $('#wDrop').innerHTML = `<svg viewBox="0 0 24 24"><clipPath id="wDropC"><rect x="0" y="${(22.2 - 19.7 * rp / 100).toFixed(2)}" width="24" height="24"/></clipPath><path d="${DROP}" clip-path="url(#wDropC)" fill="currentColor"/><path d="${DROP}" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
     $('#wMore').innerHTML = [c.show_place && esc(w.place), c.show_text && esc(T.wmo[w.code]),
       c.minmax && `${Math.round(w.min)}${u} · ${Math.round(w.max)}${u}`, c.rain && w.rain >= 20 && `${w.rain}% ${esc(tr('s.rain'))}`,
       c.wind && w.wind != null && windHTML(w.wind, w.wind_dir)].filter(Boolean).join(' · ');
