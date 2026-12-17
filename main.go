@@ -541,7 +541,8 @@ func (a *App) routes() http.Handler {
 
 	// captive portal: during setup, any unknown host goes to the Wi-Fi page
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.wifi.HotspotActive() && hotspotNet.Contains(remoteAddr(r)) && !strings.HasPrefix(r.Host, "10.42.0.1") &&
+		// (also http://10.42.0.1 itself: a phone on the hotspot only ever needs the Wi-Fi page)
+		if a.wifi.HotspotActive() && hotspotNet.Contains(remoteAddr(r)) && r.URL.Path != "/wifi" &&
 			!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/static/") {
 			http.Redirect(w, r, "http://10.42.0.1/wifi", http.StatusFound)
 			return

@@ -740,7 +740,8 @@ function renderWifi(w) {
   $('#reconnect').title = tr('s.offlineHelp');
   ['#cWeather', '#cFlightB', '#cRadarB'].forEach(s => $(s).classList.toggle('offline-off', !w.online));
   if (!w.online && ['weather', 'flight', 'radar'].includes(mode)) setMode('slideshow');
-  if (w.hotspot) {
+  $('#wifiQr').hidden = !w.hotspot || !w.hotspot_pass; // no empty white square while the hotspot is still starting
+  if (w.hotspot && w.hotspot_pass) {
     $('#wifiQr').src = '/api/wifi/qr?' + encodeURIComponent(w.hotspot_pass || '');
     $('#setupPass').textContent = tr('s.setupPass', { ssid: w.hotspot_ssid, pass: w.hotspot_pass });
   }
@@ -757,7 +758,7 @@ function greet(text) {
   $('#greeting').hidden = false;
   clearTimeout(greet.t); greet.t = setTimeout(() => $('#greeting').hidden = true, 30000);
 }
-$('#greeting').onclick = () => $('#greeting').hidden = true;
+$('#greeting').addEventListener('pointerdown', e => { e.stopPropagation(); $('#greeting').hidden = true; });
 
 let screenOn = true;
 function renderDisplay(d) {

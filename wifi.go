@@ -263,7 +263,7 @@ func (w *WiFi) onConnected() {
 const (
 	offlineGrace = 150 * time.Second // offline this long (continuously) before the setup hotspot opens
 	offlineEvery = 20 * time.Second  // checks while offline
-	onlineEvery  = 3 * time.Minute   // checks while online
+	onlineEvery  = time.Minute       // checks while online (two quick nmcli calls)
 	hotspotEvery = 30 * time.Second  // checks while the hotspot is up
 	homeRetry    = 5 * time.Minute   // how often the hotspot tries the saved home network again
 )
