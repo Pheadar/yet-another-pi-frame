@@ -24,9 +24,6 @@ const (
 
 var hotspotNet = netip.MustParsePrefix("10.42.0.0/24") // NetworkManager "shared" default
 
-// captiveIP: what the hotspot's DNS answers for every name. Public-looking on purpose (a
-// documentation address), since Android ignores captive portals behind private addresses.
-const captiveIP = "192.0.2.1"
 
 type Network struct {
 	SSID   string `json:"ssid"`
@@ -220,12 +217,6 @@ func (w *WiFi) startHotspot() error {
 	_, err := nmcli("device", "wifi", "hotspot", "ifname", wifiIface, "con-name", hotspotCon, "ssid", ssid, "password", pass)
 	if err != nil {
 		return err
-	}
-	// the captive DNS answers 192.0.2.1 (see deploy/files/captive.conf); the frame must own it
-	if out, err := nmcli("connection", "modify", hotspotCon, "ipv4.addresses", "10.42.0.1/24,"+captiveIP+"/32"); err != nil {
-		log.Printf("wifi: captive address: %s", out)
-	} else if out, err := nmcli("device", "reapply", wifiIface); err != nil {
-		log.Printf("wifi: captive address: %s", out)
 	}
 	w.mu.Lock()
 	w.hotspot, w.hsPass, w.hsSSID = true, pass, ssid
