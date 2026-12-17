@@ -24,6 +24,10 @@ const (
 
 var hotspotNet = netip.MustParsePrefix("10.42.0.0/24") // NetworkManager "shared" default
 
+// captiveIP: what the hotspot's DNS answers for every name. Public-looking on purpose (a
+// documentation address), since Android ignores captive portals behind private addresses.
+const captiveIP = "192.0.2.1"
+
 type Network struct {
 	SSID   string `json:"ssid"`
 	Signal int    `json:"signal"`
@@ -217,6 +221,12 @@ func (w *WiFi) startHotspot() error {
 	if err != nil {
 		return err
 	}
+	// the captive DNS answers 192.0.2.1 (see deploy/files/captive.conf); the frame must own it
+	if out, err := nmcli("connection", "modify", hotspotCon, "ipv4.addresses", "10.42.0.1/24,"+captiveIP+"/32"); err != nil {
+		log.Printf("wifi: captive address: %s", out)
+	} else if out, err := nmcli("device", "reapply", wifiIface); err != nil {
+		log.Printf("wifi: captive address: %s", out)
+	}
 	w.mu.Lock()
 	w.hotspot, w.hsPass, w.hsSSID = true, pass, ssid
 	w.mu.Unlock()
@@ -250,17 +260,15 @@ func (w *WiFi) Connect(ssid, pass string) {
 			nmcli("device", "wifi", "rescan")
 			time.Sleep(4 * time.Second)
 		}
-		args := []string{"device", "wifi", "connect", ssid, "ifname", wifiIface}
-		if pass != "" {
-			args = append(args, "password", pass)
-		}
-		out, err := nmcli(args...)
+		out, err, created := joinNetwork(ssid, pass)
 		w.mu.Lock()
 		w.busy = false
 		if err != nil {
 			w.lastError = "wifi_failed:" + ssid
 			log.Printf("wifi: connect %q failed: %s", ssid, out)
-			nmcli("connection", "delete", ssid)
+			if created { // a saved network the user already had is never deleted
+				nmcli("connection", "delete", ssid)
+			}
 		}
 		w.mu.Unlock()
 		if err != nil && wasHotspot {
@@ -273,6 +281,55 @@ func (w *WiFi) Connect(ssid, pass string) {
 		}
 		w.hub.Broadcast("wifi", w.Status())
 	}()
+}
+
+// savedFor finds a saved Wi-Fi connection for this network name.
+func savedFor(ssid string) string {
+	out, err := nmcli("-t", "-f", "NAME,TYPE", "connection", "show")
+	if err != nil {
+		return ""
+	}
+	for _, l := range strings.Split(out, "\n") {
+		f := splitTerse(l)
+		if len(f) != 2 || f[1] != "802-11-wireless" || f[0] == hotspotCon {
+			continue
+		}
+		if s, err := nmcli("-t", "-g", "802-11-wireless.ssid", "connection", "show", f[0]); err == nil && s == ssid {
+			return f[0]
+		}
+	}
+	return ""
+}
+
+// joinNetwork connects to ssid. A saved connection for it gets the new password and is
+// brought up (nmcli's "device wifi connect" fails on an existing profile); otherwise a new
+// one is made. Right after the hotspot the network may not be in the scan yet (5 GHz radar
+// channels scan slowly), so it tries a few times. created: a new profile was made.
+func joinNetwork(ssid, pass string) (out string, err error, created bool) {
+	for try := 0; try < 3; try++ {
+		if try > 0 {
+			nmcli("device", "wifi", "rescan")
+			time.Sleep(8 * time.Second)
+		}
+		if name := savedFor(ssid); name != "" {
+			if pass != "" {
+				nmcli("connection", "modify", name, "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", pass)
+			}
+			out, err = nmcli("-w", "40", "connection", "up", name, "ifname", wifiIface)
+		} else {
+			args := []string{"-w", "40", "device", "wifi", "connect", ssid, "ifname", wifiIface}
+			if pass != "" {
+				args = append(args, "password", pass)
+			}
+			out, err = nmcli(args...)
+			created = created || savedFor(ssid) != ""
+		}
+		if err == nil {
+			return out, nil, created
+		}
+		log.Printf("wifi: join %q, try %d: %s", ssid, try+1, out)
+	}
+	return out, err, created
 }
 
 func (w *WiFi) onConnected() {
@@ -408,6 +465,7 @@ func (w *WiFi) joinHome() bool {
 	}
 	w.busy = true
 	w.mu.Unlock()
+	w.hub.Broadcast("wifi", w.Status()) // the screen shows "Connecting…"
 	if w.HotspotActive() {
 		w.stopHotspot()
 		time.Sleep(2 * time.Second)
@@ -443,7 +501,8 @@ func (w *WiFi) StayOffline() {
 	w.hub.Broadcast("wifi", w.Status())
 }
 
-// Reconnect: one try at the saved networks. If none answers, the frame stays offline.
+// Reconnect ("Connect Wi-Fi"): one try at the saved networks; if none answers, the setup
+// hotspot opens so a phone can choose a network.
 func (w *WiFi) Reconnect() {
 	w.mu.Lock()
 	if w.busy {
@@ -453,13 +512,13 @@ func (w *WiFi) Reconnect() {
 	w.stayOff, w.lastError = false, ""
 	w.mu.Unlock()
 	go func() {
-		if !w.joinHome() {
+		if w.joinHome() {
+			w.onConnected()
+		} else if err := w.startHotspot(); err != nil {
+			log.Printf("wifi: hotspot: %v", err)
 			w.mu.Lock()
-			w.stayOff = true
 			w.lastError = "wifi_offline"
 			w.mu.Unlock()
-		} else {
-			w.onConnected()
 		}
 		w.hub.Broadcast("wifi", w.Status())
 	}()
