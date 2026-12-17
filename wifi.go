@@ -24,7 +24,6 @@ const (
 
 var hotspotNet = netip.MustParsePrefix("10.42.0.0/24") // NetworkManager "shared" default
 
-
 type Network struct {
 	SSID   string `json:"ssid"`
 	Signal int    `json:"signal"`
