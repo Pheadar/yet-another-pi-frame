@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=sponsorblock
 SupplementaryGroups=frame
-# settings are written by the frame (config.json); TODO: check the data-folder flag with `iSponsorBlockTV --help` on a Pi
+# settings are written by the frame (config.json); --data is a top-level flag (verified on the Pi: `iSponsorBlockTV --help`), no subcommand needed
 ExecStart=/opt/isponsorblocktv/bin/iSponsorBlockTV --data /data/sponsorblock
 Restart=on-failure
 RestartSec=30
