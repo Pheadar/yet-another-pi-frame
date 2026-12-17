@@ -1,0 +1,10 @@
+#!/bin/sh
+# NetworkManager dispatcher: while the setup hotspot is up, the frame also owns 192.0.2.1, the
+# address the captive DNS gives every name (see captive.conf). NetworkManager's hotspot keeps
+# only its first address, so it is added here.
+[ "$CONNECTION_ID" = frame-hotspot ] || exit 0
+case "$2" in
+  up) ip addr replace 192.0.2.1/32 dev "$1" ;;
+  down|pre-down) ip addr del 192.0.2.1/32 dev "$1" 2>/dev/null ;;
+esac
+exit 0
