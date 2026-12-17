@@ -337,8 +337,8 @@ function control([path, , type, opt]) {
       return s;
     }
     case 'systz': {
-      const z = zonePick(access?.timezone || '', async tz => { try { await api('/api/access/timezone', { timezone: tz }); toast(tr('saved')); } catch (err) { toast(err.message); } });
-      if (!access) loadAccess().then(a => z.fill(a?.timezone || ''));
+      const z = zonePick(access?.timezone || browserZone(), async tz => { try { await api('/api/access/timezone', { timezone: tz }); toast(tr('saved')); } catch (err) { toast(err.message); } });
+      if (!access) loadAccess().then(a => z.fill(a?.timezone || browserZone()));
       return z.el;
     }
     case 'menu': { // the home menu's buttons: tick to show, arrows to reorder
@@ -482,6 +482,7 @@ function numBox(v, min, max, unit, set) {
 }
 // a time zone: the likely ones first; "Search…" finds any of the ~400 others by typing part of the name
 const NEAR_ZONES = ['Europe/Lisbon', 'Atlantic/Madeira', 'Atlantic/Azores', 'Europe/Bucharest', 'Europe/London', 'Europe/Madrid', 'Europe/Paris', 'UTC'];
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || '';
 function zonePick(cur, set, first = []) {
   const MORE = '\u0001more', zl = z => z.replace(/_/g, ' ');
   const s = el('select', { onchange: e => e.target.value === MORE ? find() : (cur = e.target.value, set(cur)) });
@@ -761,7 +762,7 @@ async function loadWifi() {
   clearTimeout(loadWifi.t);
   if ($('[data-tab=network]').hidden) return;
   const w = await api('/api/wifi');
-  $('#wifiNow').replaceChildren(...wifiNow(w));
+  if (!($('#wifiGroup').hidden = w.managed === false)) $('#wifiNow').replaceChildren(...wifiNow(w));
   $('#wifiErr').textContent = w.busy ? tr('connecting') : errText(w.error || '');
   loadWifi.t = setTimeout(loadWifi, w.busy ? 2000 : 10000);
 }
@@ -819,6 +820,7 @@ async function loadNetwork() {
   if (!a) return;
   $('#accessVia').textContent = tr('access.via.' + a.via);
   $('#accLan').checked = a.lan;
+  $('#tsBox').closest('.field').hidden = $('#accSsh').closest('.field').hidden = !a.appliance; // off the Pi: the computer's own
   $('#accSsh').checked = a.ssh === 'on'; $('#accSsh').disabled = a.ssh === 'unavailable';
   $('#sshState').textContent = a.ssh === 'unavailable' ? tr('access.sshNA') : '';
   tsView($('#tsBox'), a.tailscale);
@@ -885,6 +887,7 @@ async function loadSystem() {
   const h = Math.floor(s.uptime / 3600);
   $('#sysInfo').textContent = [tr('sys.version', { v: s.version }), tr('sys.uptime', { d: Math.floor(h / 24), h: h % 24 }), s.temp_c && `CPU ${s.temp_c.toFixed(0)} °C`,
     tr('sys.free', { s: gb(s.disk.free) }), ...(s.ips || [])].filter(Boolean).join(' · ');
+  $('#reboot').hidden = $('#poweroff').hidden = !s.appliance; // off the Pi: not this program's computer to restart
   loadBackups();
 }
 $('#pwSave').onclick = async () => {
@@ -1047,7 +1050,7 @@ function step(i) {
     case 'access': {
       const lan = el('input', { type: 'checkbox', className: 'sw', checked: cfg.access.lan, onchange: e => { cfg.access.lan = e.target.checked; } });
       const ts = el('div', { className: 'row' });
-      loadAccess().then(a => tsView(ts, a?.tailscale));
+      loadAccess().then(a => { tsView(ts, a?.tailscale); ts.parentNode.hidden = !a?.appliance; });
       kids = [...head(tr('setup.accessTitle'), tr('setup.accessText')),
         el('div', { className: 'field' }, el('label', { textContent: tr('access.lan') }), el('div', {}, lan), el('div', { className: 'hint', textContent: tr('access.lanHint') })),
         el('div', { className: 'field' }, el('label', { textContent: tr('access.tailscale') }), ts, el('div', { className: 'hint', textContent: tr('access.tailscaleHint') })),

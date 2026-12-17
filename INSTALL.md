@@ -47,7 +47,7 @@ Useful options (`-help` lists them all):
 | `-https :8443` | off | also serve HTTPS with a self-signed certificate |
 | `-open` | off | open the screen in the default browser |
 
-Wi-Fi, screen power and brightness are left to your system; those settings only work on the Pi. To start it with your computer, add it to your login items (macOS), Startup folder (Windows) or a systemd user service (Linux).
+Wi-Fi, SSH, Tailscale, restart and shut down, the time zone and the monitor's own power and brightness belong to your computer: the frame leaves them alone and hides those settings (the night schedule still dims and blanks the page). Anyone using this computer can open the settings at `localhost` without the password, as on the Pi's own touchscreen. To start it with your computer, add it to your login items (macOS), Startup folder (Windows) or a systemd user service (Linux).
 
 ## Docker
 
