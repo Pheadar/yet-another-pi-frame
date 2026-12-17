@@ -2,16 +2,33 @@ name: ci
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", LICENSE, "docs/**"] # docs only; web/ text is compiled in, so it still runs
   pull_request:
-    paths-ignore: ["**.md", LICENSE, "docs/**"] # docs only; web/ text is compiled in, so it still runs
-concurrency: # a newer push to the same branch cancels the older run
+concurrency: # a newer push to a pull request cancels its older run; every commit on main keeps its own
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
+  # docs-only changes skip the heavy jobs; web/ text is compiled into the program, so it counts as code
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo code=true >>"$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only "$BASE" HEAD)
+          printf '%s\n' "$files"
+          if printf '%s\n' "$files" | grep -qvE '(\.md$|^LICENSE$|^docs/)'; then echo code=true; else echo code=false; fi >>"$GITHUB_OUTPUT"
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -32,13 +49,12 @@ jobs:
         run: for f in install.sh deploy/*.sh deploy/files/frame-update deploy/files/frame-access.sh deploy/files/frame-reset.sh; do bash -n "$f" || exit 1; done
   # the release binaries off the Pi: start, set up, log in, add a photo, change a setting, quiet log
   smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        # macOS runners are slow to start: only on main, not on every pull request push
-        exclude:
-          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -49,3 +65,14 @@ jobs:
         shell: bash
       - run: bash deploy/smoke.sh ./frame${{ runner.os == 'Windows' && '.exe' || '' }}
         shell: bash
+  # the one required check: green when every job above passed or was skipped (docs only)
+  ci-ok:
+    needs: [changes, test, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || [ "$r" = skipped ] || exit 1; done
