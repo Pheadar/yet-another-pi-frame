@@ -1074,7 +1074,10 @@ async function start() {
   const sec = new URLSearchParams(location.search).get('section'); // e.g. the radar button on the screen: open at that section
   if (sec) document.querySelector('[data-sec="sec.' + sec + '"]')?.scrollIntoView();
   const es = new EventSource('/api/events');
-  es.addEventListener('wifi', () => !$('[data-tab=network]').hidden && loadWifi());
+  es.addEventListener('wifi', e => { setOfflineNet(JSON.parse(e.data)); !$('[data-tab=network]').hidden && loadWifi(); });
+// offline: the internet pages are greyed out (CSS: body.offline-net)
+function setOfflineNet(w) { const off = !!w && !w.online; document.body.classList.toggle('offline-net', off); $('#offBanner').hidden = !off; }
+api('/api/wifi').then(setOfflineNet).catch(() => {});
   es.addEventListener('config', e => { const c = JSON.parse(e.data); if (c.system.language !== LANG) { cfg = c; applyLang(c.system.language); } });
 }
 (async function boot() {

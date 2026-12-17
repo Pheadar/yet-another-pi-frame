@@ -380,6 +380,7 @@ addEventListener('resize', () => { if (mode === 'weather') fitWeather(); if (mod
 onTap($('#wBack'), () => input('slideshow'));
 
 function setMode(m) {
+  if (window.WIFI_OFFLINE && (m === 'weather' || m === 'flight' || m === 'radar')) m = 'slideshow'; // need the internet
   if (m === 'flight' && !activeFlight()) m = 'slideshow';
   if (mode === 'flight' && m !== 'flight') { flightHold = Date.now() + 10 * 60000; demo = null; } // back to the photos: the map comes back in 10 min
   if (m !== 'calendar') { document.querySelectorAll('.evx').forEach(x => x.remove()); $('#osk').hidden = true; }
@@ -734,6 +735,11 @@ addEventListener('keydown', e => {
 // ---------- setup (Wi-Fi), Google import, greeting, display ----------
 function renderWifi(w) {
   $('#setup').hidden = remote || (!w.hotspot && !w.busy);
+  window.WIFI_OFFLINE = !w.online;
+  $('#reconnect').hidden = remote || !w.stay_offline;
+  $('#reconnect').title = tr('s.offlineHelp');
+  ['#cWeather', '#cFlightB', '#cRadarB'].forEach(s => $(s).classList.toggle('offline-off', !w.online));
+  if (!w.online && ['weather', 'flight', 'radar'].includes(mode)) setMode('slideshow');
   if (w.hotspot) {
     $('#wifiQr').src = '/api/wifi/qr?' + encodeURIComponent(w.hotspot_pass || '');
     $('#setupPass').textContent = tr('s.setupPass', { ssid: w.hotspot_ssid, pass: w.hotspot_pass });
@@ -741,6 +747,8 @@ function renderWifi(w) {
   $('#setupErr').textContent = w.busy ? tr('s.connecting') : (w.error || '');
 }
 $('#setupHere').onclick = () => location.href = '/admin?screen=1#wifi';
+$('#stayOff').onclick = () => fetch('/api/wifi/stay-offline', { method: 'POST', headers: { 'X-Frame': '1' } });
+$('#reconnect').onclick = () => fetch('/api/wifi/reconnect', { method: 'POST', headers: { 'X-Frame': '1' } });
 
 
 function greet(text) {
