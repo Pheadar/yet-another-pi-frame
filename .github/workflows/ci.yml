@@ -2,7 +2,9 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", LICENSE, "docs/**"] # docs only; web/ text is compiled in, so it still runs
   pull_request:
+    paths-ignore: ["**.md", LICENSE, "docs/**"] # docs only; web/ text is compiled in, so it still runs
 concurrency: # a newer push to the same branch cancels the older run
   group: ci-${{ github.ref }}
   cancel-in-progress: true
