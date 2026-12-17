@@ -802,8 +802,9 @@ function applyConfig(c) {
 async function refresh() {
   const s = await (await fetch('/api/screen/state')).json();
   if (!s.configured) { location.href = '/admin?screen=1'; return; } // first run: the setup
-  if (refresh.version && s.version !== refresh.version) { location.reload(); return; } // the frame was updated: load the new pages
-  refresh.version = s.version;
+  // the frame was updated (new release or new web files): load the new pages
+  if ((refresh.version && s.version !== refresh.version) || (refresh.assets && s.assets !== refresh.assets)) { location.reload(); return; }
+  refresh.version = s.version; refresh.assets = s.assets;
   remote = !!s.remote; mirror = !!s.mirror; indep = !!s.independent;
   if (!cfg) applyConfig(s.config); else cfg = s.config;
   setPlaylist(s.playlist);
