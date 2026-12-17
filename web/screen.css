@@ -154,7 +154,8 @@ body.light #fBack { background: rgba(255,255,255,.75); }
 .small { font-size: .85em; opacity: .75; } .err { color: #ff8a80; min-height: 1.3em; }
 
 #greeting { position: fixed; inset: 0; background: var(--pg); color: var(--pf); display: flex; align-items: center; justify-content: center;
-  padding: 8%; text-align: center; animation: fadein 2s; }
+  padding: 8%; text-align: center; z-index: 55; cursor: pointer; }
+#greeting div { animation: fadein 2s; }
 #greeting div { font-size: 5.5em; font-weight: 300; line-height: 1.1; letter-spacing: -.03em; }
 @keyframes fadein { from { opacity: 0; } }
 #dim { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 3s; }
