@@ -1,0 +1,34 @@
+name: retry-no-runner
+# GitHub gives up on a job that finds no runner for about 15 minutes (macOS is often short).
+# When a ci run failed only because of that, run the abandoned jobs again until they get one.
+# A job that really ran and failed is never retried.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - run: |
+          for try in $(seq 1 15); do
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" \
+              --jq '.jobs[] | select(.name != "ci-ok") | "\(.conclusion) \(.runner_name // "")"')
+            echo "$jobs"
+            if echo "$jobs" | grep -q '^failure'; then echo "a job really failed: not retrying"; exit 0; fi
+            if ! echo "$jobs" | grep -q '^cancelled $'; then echo "nothing to retry"; exit 0; fi
+            echo "try $try: a job never got a runner, running it again"
+            gh run rerun "$RUN" --failed
+            sleep 60
+            until [ "$(gh run view "$RUN" --json status -q .status)" = completed ]; do sleep 60; done
+            [ "$(gh run view "$RUN" --json conclusion -q .conclusion)" = success ] && exit 0
+          done
+          echo "still no runner after 15 tries"; exit 1
