@@ -191,5 +191,8 @@ ufw allow in on wlan0 to any port 53 comment 'setup hotspot DNS'
 ufw reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp comment 'setup hotspot: no HTTPS'
 ufw --force enable
 
+# write everything to the card now: a power cut soon after an update must not leave an empty binary
+sync
+
 say "the frame $VERSION installed."
 [ -n "$UPDATE" ] || echo "Restart to begin:  sudo reboot"
