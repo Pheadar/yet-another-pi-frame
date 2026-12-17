@@ -96,16 +96,14 @@
       <ul class="list" id="wifiList"></ul>
       <p class="err" id="wifiErr"></p>
     </div>
-    <div class="group">
+    <div class="group" data-adv hidden>
       <h2 data-t="access.title"></h2>
       <p class="small" id="accessVia"></p>
       <div class="field"><label for="accLan" data-t="access.lan"></label><div><input type="checkbox" class="sw" id="accLan"></div><div class="hint" data-t="access.lanHint"></div></div>
       <div class="field"><label data-t="access.tailscale"></label><div id="tsBox"></div><div class="hint" data-t="access.tailscaleHint"></div></div>
-      <details class="adv"><summary data-t="adv"></summary>
       <div class="field"><label for="accSsh" data-t="access.ssh"></label><div><input type="checkbox" class="sw" id="accSsh"><span id="sshState" class="small mono"></span></div><div class="hint" data-t="access.sshHint"></div></div>
-      </details>
     </div>
-    <div class="group">
+    <div class="group" data-adv hidden>
       <h2 data-t="scr.title"></h2>
       <p class="small" data-t="scr.help"></p>
       <ul class="list" id="scrList"></ul>

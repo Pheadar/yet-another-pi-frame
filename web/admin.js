@@ -59,17 +59,27 @@ function applyTheme(t) { document.documentElement.dataset.theme = t || 'auto'; }
 
 // ---------- tabs ----------
 // the nav groups the tabs under small headings; TABS stays flat so #hash links keep working
-const TAB_GROUPS = [['tabg.slideshow', ['photos', 'show', 'overlays', 'clock', 'schedule']], ['tabg.pages', ['weather', 'calendar', 'flights', 'radar']],
-  ['tabg.extras', ['youtube']], ['tabg.frame', ['network', 'system']]];
+const TAB_GROUPS = [['tabg.slideshow', ['photos', 'show', 'clock', 'schedule', 'overlays']], ['tabg.pages', ['weather', 'calendar', 'flights']],
+  ['tabg.extras', ['radar', 'youtube']], ['tabg.frame', ['network', 'system']]];
+// "Advanced settings" (remembered per phone/screen): off, each page stops at its '#adv' mark and these tabs are hidden
+const ADV_TABS = ['overlays'];
+let advOn = localStorage.getItem('frame.adv') === '1';
+const tabShown = id => advOn || !ADV_TABS.includes(id);
 const TABS = TAB_GROUPS.flatMap(g => g[1]);
 let tab = 'photos';
 // a tab changes the address (#weather…), so the browser's back button returns to the previous one.
 // On a phone the list folds into one button showing the open tab.
 function renderTabs() {
   const menu = el('button', { type: 'button', className: 'menu', onclick: () => $('#tabs').classList.toggle('open') }, el('span', { className: 'grow', textContent: tr('tab.' + tab) }));
-  $('#tabs').replaceChildren(menu, ...TAB_GROUPS.flatMap(([g, ids]) => [el('div', { className: 'grp', textContent: tr(g) }), ...ids.map(id => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
+  $('#tabs').replaceChildren(menu, ...TAB_GROUPS.flatMap(([g, ids]) => [el('div', { className: 'grp', textContent: tr(g) }), ...ids.filter(tabShown).map(id => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
     className: id === tab ? 'on' : '', dataset: { t: id } },
-    el('span', { className: 'n mono', textContent: String(TABS.indexOf(id) + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) })))]));
+    el('span', { className: 'n mono', textContent: String(TABS.filter(tabShown).indexOf(id) + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) })))]),
+    el('label', { className: 'advsw' }, el('span', { className: 'grow', textContent: tr('adv.switch') }),
+      el('input', { type: 'checkbox', className: 'sw', checked: advOn, onchange: e => { advOn = e.target.checked; localStorage.setItem('frame.adv', advOn ? '1' : '0'); applyAdv(); } })));
+}
+function applyAdv() {
+  document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
+  renderTabs(); renderForms(); openTab(tabShown(tab) ? tab : 'clock');
 }
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (cfg && TABS.includes(h) && h !== tab) openTab(h); });
 function openTab(id) {
@@ -95,8 +105,8 @@ $('#loginForm').onsubmit = async e => {
 const POS = [['top-left', 'pos.tl'], ['top-right', 'pos.tr'], ['bottom-left', 'pos.bl'], ['bottom-right', 'pos.br']];
 // a field shown only while every given setting is on (or, with a function, true)
 const when = (...ps) => () => ps.every(p => typeof p === 'function' ? p() : getP(tgt(), p));
-const overlay = (p, what) => [
-  [p + '.enabled', what, 'bool'],
+const overlay = (p, what) => [[p + '.enabled', what, 'bool']];
+const overlayLook = p => [
   [p + '.position', 'f.position', 'select', POS, null, when(p + '.enabled')],
   [p + '.size', 'f.size', 'range', [0.5, 2.5, 0.1], null, when(p + '.enabled')],
   [p + '.opacity', 'f.opacity', 'range', [0.2, 1, 0.05], null, when(p + '.enabled')],
@@ -136,13 +146,16 @@ const named = m => v => tr(m[v]);
 const FORMS = {
   formShow: [
     ['slideshow.interval_sec', 'f.interval', 'preset', { v: [10, 30, 60, 300, 900, 1800, 3600], fmt: secs, other: durBox }],
-    ['slideshow.transition', 'f.transition', 'select', [['fade', 'o.fade'], ['none', 'o.none']]],
-    ['slideshow.transition_ms', 'f.transitionLen', 'preset', { v: [500, 1500, 3000], fmt: named({ 500: 'o.fast', 1500: 'o.normal', 3000: 'o.slow' }), min: 0, max: 10000, unit: 'ms' },
-      null, () => tgt().slideshow.transition !== 'none'],
+    ['slideshow.albums', 'f.albums', 'albums', null, 'h.albums'],
+    ['slideshow.show_date', 'f.photoDate', 'bool'],
+    ['#adv'],
     ['slideshow.order', 'f.order', 'select', [['shuffle', 'o.shuffle'], ['date', 'o.byDate'], ['name', 'o.byName']]],
     ['slideshow.fit', 'f.fit', 'select', [['contain', 'o.contain'], ['cover', 'o.cover']]],
     ['slideshow.background', 'f.background', 'select', [['blur', 'o.blur'], ['black', 'o.black']]],
-    ['slideshow.albums', 'f.albums', 'albums', null, 'h.albums'],
+    ['slideshow.transition', 'f.transition', 'select', [['fade', 'o.fade'], ['none', 'o.none']]],
+    ['slideshow.transition_ms', 'f.transitionLen', 'preset', { v: [500, 1500, 3000], fmt: named({ 500: 'o.fast', 1500: 'o.normal', 3000: 'o.slow' }), min: 0, max: 10000, unit: 'ms' },
+      null, () => tgt().slideshow.transition !== 'none'],
+    ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']], null, when('slideshow.show_date')],
     ['#', 'sec.pair'],
     ['slideshow.pair_portrait', 'f.pairPortrait', 'bool', null, 'h.pairPortrait'],
     ['slideshow.pair_chance', 'f.pairChance', 'pct', [10, 100, 10, 50], 'h.pairChance', when('slideshow.pair_portrait')],
@@ -151,9 +164,6 @@ const FORMS = {
     ['slideshow.swipe_down', 'f.swipeDown', 'select', [['weather', 'tab.weather'], ['calendar', 'tab.calendar'], ['radar', 's.radar'], ['none', 'o.nothing']]],
     ['#', 'sec.menu'],
     ['slideshow.menu', 'f.menu', 'menu', null, 'h.menu'],
-    ['#', 'sec.photoDate'],
-    ['slideshow.show_date', 'f.photoDate', 'bool'],
-    ['slideshow.date_pos', 'f.position', 'select', [['bottom', 'o.bottomCenter'], ['top', 'o.topCenter']], null, when('slideshow.show_date')],
   ],
   formOverlays: [
     ['#', 'sec.look'],
@@ -167,10 +177,11 @@ const FORMS = {
     ...overlay('clock', 'f.showClock'),
     ['clock.hour12', 'f.hourFormat', 'select', [[false, 'o.h24'], [true, 'o.h12']], null, when('clock.enabled')],
     ['clock.show_date', 'f.showDate', 'bool', null, null, when('clock.enabled')],
+    ['#adv'],
+    ...overlayLook('clock'),
     ['clock.date_style', 'f.dateStyle', 'select', [['long', 'o.dateLong'], ['short', 'o.dateShort'], ['numeric', 'o.dateNumeric']], null, when('clock.enabled', 'clock.show_date')],
     ['clock.weekday', 'f.weekday', 'bool', null, null, when('clock.enabled', 'clock.show_date')],
     ['clock.year', 'f.year', 'bool', null, null, when('clock.enabled', 'clock.show_date')],
-    ['#adv'],
     ['clock.capitalize', 'f.capitalize', 'bool', null, 'h.capitalize', when('clock.enabled', 'clock.show_date')],
     ['clock.timezone', 'f.clockZone', 'zone', null, 'h.clockZone', when('clock.enabled')],
   ],
@@ -178,9 +189,11 @@ const FORMS = {
     ...overlay('weather', 'f.showWeather'),
     ['weather.place', 'f.place', 'place'],
     ['weather.extra', 'f.extra', 'places', null, 'h.extra'],
+    ['weather.units', 'f.units', 'select', [['celsius', '=°C'], ['fahrenheit', '=°F']]],
+    ['#adv'],
+    ...overlayLook('weather'),
     ['weather.extra_size', 'f.extraSize', 'range', [0.4, 2, 0.05], 'h.extraSize'],
     ['weather.icons', 'f.icons', 'select', [['color', 'o.color'], ['white', 'o.iconWhite'], ['black', 'o.iconBlack'], ['none', 'o.noIcon']]],
-    ['weather.units', 'f.units', 'select', [['celsius', '=°C'], ['fahrenheit', '=°F']]],
     ['weather.wind_unit', 'f.windUnit', 'select', [['ms', '=m/s'], ['kmh', '=km/h'], ['mph', '=mph'], ['kn', '=kn']]],
     ['weather.show_text', 'f.showText', 'bool'],
     ['weather.show_place', 'f.showPlace', 'bool'],
@@ -190,21 +203,25 @@ const FORMS = {
   ],
   formCalendar: [
     ...overlay('calendar', 'f.showCal'),
+    ['#', 'f.events'],
+    ['#events', 'f.eventList', 'evbtn', null, 'h.events'],
+    ['#adv'],
+    ...overlayLook('calendar'),
     ['calendar.count', 'f.calCount', 'preset', { v: [1, 2, 3, 4, 5, 6], fmt: String }, null, when('calendar.enabled')],
     ['calendar.days', 'f.calDays', 'preset', { v: [7, 14, 30, 91, 365], fmt: named({ 7: 'o.week', 14: 'o.2weeks', 30: 'o.month', 91: 'o.3months', 365: 'o.year' }),
       min: 1, max: 400, unit: 'u.days' }, 'h.calDays', when('calendar.enabled')],
     ['calendar.flights', 'f.calFlights', 'bool', null, 'h.calFlights'],
-    ['#', 'f.events'],
-    ['#events', 'f.eventList', 'evbtn', null, 'h.events'],
   ],
   formFlights: [
-    ['flights.auto_show', 'f.flightAuto', 'bool', null, 'h.flightAuto'],
-    ['flights.api_key', 'f.flightKey', 'flightkey', null, 'h.flightKey'],
     ['flights.list', 'f.flightList', 'flights', null, 'h.flights'],
+    ['flights.auto_show', 'f.flightAuto', 'bool', null, 'h.flightAuto'],
+    ['#adv'],
+    ['flights.api_key', 'f.flightKey', 'flightkey', null, 'h.flightKey'],
     ['#demo', 'f.flightDemo', 'flightdemo', null, 'h.flightDemo'],
   ],
   formRadar: [
     ['radar.radius_km', 'f.radarRange', 'preset', { v: [25, 50, 100, 150, 250], fmt: n => n + ' km', min: 10, max: 250, unit: 'km' }, 'h.radar'],
+    ['#adv'],
     ['radar.place', 'f.radarPlace', 'radarplace'],
     ['radar.theme', 'f.radarTheme', 'select', [['phosphor', 'o.thPhosphor'], ['amber', 'o.thAmber'], ['atc', 'o.thAtc'], ['tactical', 'o.thTactical'], ['night', 'o.thNight']]],
     ['radar.night_auto', 'f.radarNight', 'bool', null, 'h.radarNight'],
@@ -215,33 +232,33 @@ const FORMS = {
     ['sponsor.enabled', 'f.ytOn', 'bool', null, 'h.ytOn', ytOk],
     ['#devices', 'yt.devices', 'ytdevices', null, null, ytOk],
     ['#add', 'yt.add', 'ytadd', null, 'yt.howto', ytOk],
+    ['#adv'],
     ['sponsor.categories', 'yt.cats', 'cats', null, 'h.ytCats', ytOk],
     ['sponsor.mute_ads', 'f.ytMute', 'bool', null, null, ytOk],
     ['sponsor.skip_ads', 'f.ytSkipAds', 'bool', null, null, ytOk],
     ['sponsor.auto_play', 'f.ytAuto', 'bool', null, null, ytOk],
-    ['#adv'],
     ['#offset', 'yt.offset', 'ytoffset', null, 'h.ytOffset', () => ytOk() && cfg.sponsor.devices.length > 0],
   ],
   formSchedule: [
     ['schedule.night_enabled', 'f.night', 'bool'],
     ['schedule.night_off', 'f.nightOff', 'time', null, null, when('schedule.night_enabled')],
     ['schedule.night_on', 'f.nightOn', 'time', null, null, when('schedule.night_enabled')],
-    ['schedule.night_days', 'f.days', 'days', null, 'h.days', when('schedule.night_enabled')],
-    ['schedule.touch_wake_min', 'f.touchWake', 'preset', { v: [2, 5, 10, 30, 60], fmt: m => m + ' min', min: 1, max: 120, unit: 'min' }, 'h.touchWake'],
     ['schedule.sun_follow', 'f.sunFollow', 'bool', null, 'h.sunFollow'],
     ['schedule.sun_max', 'f.sunMax', 'pct', [5, 100, 5, 100], null, () => tgt().schedule.sun_follow],
     ['schedule.sun_min', 'f.sunMin', 'pct', [5, 100, 5, 30], 'h.sunMin', () => tgt().schedule.sun_follow],
     ['schedule.brightness', 'f.brightness', 'points', null, null, () => !tgt().schedule.sun_follow],
     ['#adv'],
+    ['schedule.night_days', 'f.days', 'days', null, 'h.days', when('schedule.night_enabled')],
+    ['schedule.touch_wake_min', 'f.touchWake', 'preset', { v: [2, 5, 10, 30, 60], fmt: m => m + ' min', min: 1, max: 120, unit: 'min' }, 'h.touchWake'],
     ['schedule.method', 'f.method', 'select', [['auto', 'o.auto'], ['hardware', 'o.ddc'], ['software', 'o.software']]],
   ],
   formSystem: [
     ['system.language', 'f.language', 'select', LANGS.map(l => [l, '=' + LANG_NAMES[l]])],
     ['name', 'f.name', 'text', () => tr('defaultName'), 'h.name'],
-    ['system.theme', 'f.theme', 'select', [['auto', 'o.themeAuto'], ['light', 'o.light'], ['dark', 'o.dark']], 'h.theme'],
     ['greeting', 'f.greeting', 'text', () => tr('hello'), 'h.greeting'],
-    ['greet_on_boot', 'f.greetOnBoot', 'bool', null, 'h.greetOnBoot'],
     ['#adv'],
+    ['system.theme', 'f.theme', 'select', [['auto', 'o.themeAuto'], ['light', 'o.light'], ['dark', 'o.dark']], 'h.theme'],
+    ['greet_on_boot', 'f.greetOnBoot', 'bool', null, 'h.greetOnBoot'],
     ['#tz', 'f.systemZone', 'systz', null, 'h.systemZone'],
   ],
 };
@@ -591,13 +608,13 @@ function renderForms() {
     box.replaceChildren();
     if (many && per) box.append(targetPicker());
     if (target && !per) { box.append(el('p', { className: 'small', textContent: tr('for.frameOnly') })); continue; }
-    let into = box; // after '#adv': inside a folded "Advanced" section
+    const into = box;
     for (const f of fields) {
       if (target && NOT_PER_SCREEN.has(f[0])) continue;
       if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]), dataset: { sec: f[1] } })); continue; }
-      if (f[0] === '#adv') {
-        const d = el('details', { className: 'adv', open: !!advOpen[id], ontoggle: () => advOpen[id] = d.open }, el('summary', { textContent: tr('adv') }));
-        box.append(d); into = d; continue;
+      if (f[0] === '#adv') { // the rest shows only with "Advanced settings" on
+        if (!advOn) break;
+        box.append(el('h2', { className: 'advh', textContent: tr('adv') })); continue;
       }
       if (f[5] && !f[5]()) continue; // shown only with another setting
       const row = el('div', { className: ['ytdevices', 'ytadd', 'ytoffset', 'cats'].includes(f[2]) ? 'field stack' : 'field' }, el('label', { textContent: tr(f[1]) }), el('div', {}, control(f)));
@@ -606,11 +623,9 @@ function renderForms() {
       if (near.length) row.append(el('div', { className: 'hint warn', textContent: tr('h.shared', { w: near.join(', ') }) }));
       into.append(row);
     }
-    box.querySelectorAll('details.adv').forEach(d => d.childElementCount < 2 && d.remove()); // nothing advanced to show
   }
   brief();
 }
-const advOpen = {};
 // a long help text shows its first sentence; "More" shows the rest
 function brief(root = document) {
   root.querySelectorAll('.hint, p.small[data-t]').forEach(h => {
@@ -1050,6 +1065,8 @@ async function start() {
   $('#shell').hidden = false; $('#remote').hidden = onScreen;
   applyLang(cfg.system.language);
   tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : location.hash === '#wifi' ? 'network' : 'photos';
+  if (!tabShown(tab)) tab = 'clock';
+  document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
   renderTabs();
   await loadPhotos().catch(() => {});
   renderForms();
