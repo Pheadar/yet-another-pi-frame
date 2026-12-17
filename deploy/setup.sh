@@ -189,7 +189,14 @@ ufw allow in on wlan0 to any port 67 proto udp comment 'setup hotspot DHCP'
 ufw allow in on wlan0 to any port 53 comment 'setup hotspot DNS'
 # phones' HTTPS "is there internet?" check must fail at once, not time out, so they look at the HTTP one
 ufw reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp comment 'setup hotspot: no HTTPS'
+# the captive DNS answers 192.0.2.1 (see files/captive.conf); hand that address to the frame itself
+if ! grep -q 'frame: setup hotspot' /etc/ufw/before.rules; then
+  { printf '%s\n' '# frame: setup hotspot captive address' '*nat' ':PREROUTING ACCEPT [0:0]' \
+      '-A PREROUTING -i wlan0 -s 10.42.0.0/24 -d 192.0.2.1 -p tcp -j DNAT --to-destination 10.42.0.1' 'COMMIT'
+    cat /etc/ufw/before.rules; } > /etc/ufw/before.rules.new && mv /etc/ufw/before.rules.new /etc/ufw/before.rules
+fi
 ufw --force enable
+ufw reload >/dev/null
 
 # write everything to the card now: a power cut soon after an update must not leave an empty binary
 sync
