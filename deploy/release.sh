@@ -12,6 +12,14 @@ V=${1:?version, e.g. v1.2.0}
 KEY=${FRAME_RELEASE_KEY:-$HOME/.ssh/yet-another-pi-frame-release}
 export FRAME_MLDSA_KEY=${FRAME_MLDSA_KEY:-$HOME/.ssh/yet-another-pi-frame-release.mldsa}
 LD="-s -w -X main.version=$V"
+# only a commit that is on main and passed CI (every platform) is built
+[ -z "$(git status --porcelain)" ] || { echo "refusing: uncommitted changes; a release is built from a commit"; exit 1; }
+SHA=$(git rev-parse HEAD)
+git fetch -q origin main
+git merge-base --is-ancestor "$SHA" origin/main || { echo "refusing: $SHA is not on origin/main; merge it first"; exit 1; }
+CI=$(gh run list --commit "$SHA" --workflow ci --json status,conclusion -q '.[] | .status + "/" + .conclusion')
+grep -qx 'completed/success' <<<"$CI" || { echo "refusing: CI for $SHA has not passed (runs: ${CI:-none}); see https://github.com/Pheadar/yet-another-pi-frame/actions"; exit 1; }
+
 rm -rf dist && mkdir -p dist/pkg/build
 
 # the release notes: this version's section of CHANGELOG.md (required)
@@ -44,5 +52,5 @@ rm -f dist/.signer*
 (cd dist && sha256sum yet-another-pi-frame-* > SHA256SUMS)
 ls -l dist
 if [ "${2:-}" = --publish ]; then
-  gh release create "$V" dist/* --title "$V" --notes-file dist/NOTES.md
+  gh release create "$V" dist/* --target "$SHA" --title "$V" --notes-file dist/NOTES.md
 fi

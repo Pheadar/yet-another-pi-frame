@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -128,8 +129,9 @@ func (a *App) accessRoutes(m *http.ServeMux) {
 		} else if tailscaleNet4.Contains(remoteAddr(r)) || tailscaleNet6.Contains(remoteAddr(r)) {
 			via = "tailscale"
 		}
+		// off the Pi, SSH, Tailscale and the clock belong to the computer it runs on: shown, never touched
 		writeJSON(w, map[string]any{"via": via, "lan": a.cfg.Get().Access.LAN, "ssh": sshState(),
-			"tailscale": tailscaleStatus(), "timezone": systemTimeZone()})
+			"tailscale": tailscaleStatus(), "timezone": systemTimeZone(), "appliance": onPi()})
 	}))
 	// other screens: add (returns the secret link once), rename, remove
 	m.HandleFunc("POST /api/screens", req(func(w http.ResponseWriter, r *http.Request) {
@@ -266,6 +268,9 @@ func lanIP() string {
 }
 
 func sshState() string {
+	if !onPi() {
+		return "unavailable"
+	}
 	out, _ := exec.Command("systemctl", "is-active", "ssh.service").Output()
 	switch strings.TrimSpace(string(out)) {
 	case "active":
@@ -282,6 +287,9 @@ var tsMu sync.Mutex
 var tsLogin context.CancelFunc
 
 func tailscaleStatus() map[string]any {
+	if !onPi() {
+		return map[string]any{"state": "missing"}
+	}
 	out, err := exec.Command("tailscale", "status", "--json", "--peers=false").Output()
 	if err != nil && len(out) == 0 {
 		if _, lerr := exec.LookPath("tailscale"); lerr != nil {
@@ -306,6 +314,9 @@ func tailscaleStatus() map[string]any {
 }
 
 func tailscaleAction(action string) error {
+	if !onPi() {
+		return errors.ErrUnsupported
+	}
 	tsMu.Lock()
 	defer tsMu.Unlock()
 	switch action {
@@ -337,6 +348,12 @@ func tailscaleAction(action string) error {
 var tzRe = regexp.MustCompile(`^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$|^UTC$`)
 
 func systemTimeZone() string {
+	if !onPi() {
+		if z := time.Local.String(); z != "Local" { // Go names the computer's own zone only when it was set here or in TZ
+			return z
+		}
+		return "" // the page then takes the browser's
+	}
 	if out, err := exec.Command("timedatectl", "show", "-p", "Timezone", "--value").Output(); err == nil {
 		return strings.TrimSpace(string(out))
 	}
@@ -351,8 +368,11 @@ func setTimeZone(tz string) error {
 	if err != nil {
 		return err
 	}
-	if err := exec.Command("timedatectl", "set-timezone", tz).Run(); err != nil {
-		return err
+	// off the Pi only this program follows it: the computer's own clock is its owner's
+	if onPi() {
+		if err := exec.Command("timedatectl", "set-timezone", tz).Run(); err != nil {
+			return err
+		}
 	}
 	time.Local = loc // the night schedule follows at once
 	return nil

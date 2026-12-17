@@ -2,6 +2,11 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## Unreleased
+
+- Windows, macOS, Linux and Docker: Wi-Fi, SSH, Tailscale, time zone and power are left to the computer, and weather, flights and the radar no longer show as offline.
+- Setup starts from the browser's time zone; free disk space is shown on Windows and macOS.
+
 ## v1.3.1
 
 - Wi-Fi setup: phones' "sign in to network" page now opens through a small NetworkManager hook instead of a firewall rule that piled up copies on every update.

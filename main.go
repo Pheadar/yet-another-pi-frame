@@ -514,7 +514,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /api/system/reset", req(a.factoryReset))
 	m.HandleFunc("POST /api/system/{action}", req(func(w http.ResponseWriter, r *http.Request) {
 		act := r.PathValue("action")
-		if act != "reboot" && act != "poweroff" {
+		if act != "reboot" && act != "poweroff" || !onPi() { // never the computer it merely runs on
 			http.NotFound(w, r)
 			return
 		}
@@ -731,7 +731,7 @@ func (a *App) setPassword(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) systemInfo(w http.ResponseWriter, r *http.Request) {
 	host, _ := os.Hostname()
-	info := map[string]any{"version": version, "hostname": host, "uptime": int(time.Since(a.started).Seconds())}
+	info := map[string]any{"version": version, "hostname": host, "uptime": int(time.Since(a.started).Seconds()), "appliance": onPi()}
 	if b, err := os.ReadFile("/sys/class/thermal/thermal_zone0/temp"); err == nil {
 		var t int
 		fmt.Sscan(string(b), &t)
