@@ -838,7 +838,7 @@ function labels() {
   $('#cHide').textContent = tr('s.hide'); $('#cOff').textContent = tr('s.off'); $('#cSettings').textContent = tr('s.settings'); $('#cWeather').textContent = tr('s.weather');
   $('#cCal').textContent = tr('s.calendar'); $('#cFlight').textContent = tr('s.flight'); $('#cRadar').textContent = tr('s.radar'); $('#rBack').title = tr('back'); $('#rGear').title = tr('s.settings'); $('#calTitle').textContent = tr('s.calendar'); $('#calAddL').textContent = tr('s.addEvent');
   $('#setup h1').textContent = tr('s.setupTitle'); $('#setupStep1').textContent = tr('s.setupStep1'); $('#setupStep2').textContent = tr('s.setupStep2');
-  $('#setupHere').textContent = tr('s.setupHere'); $('#setupClose').title = tr('s.stayOff');
+  $('#setupHere').textContent = tr('s.setupHere'); $('#setupClose').title = tr('s.stayOff'); translatePage();
 }
 (async function boot() {
   document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = svg(el.dataset.icon));
