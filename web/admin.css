@@ -218,3 +218,7 @@ body.screen select[data-pick] { display: none; }
 #tabs .advsw { display: flex; align-items: center; gap: .6rem; margin-top: 1.2rem; padding: .7rem .75rem; border-top: 1px solid var(--line); color: var(--mut); font-size: .9rem; cursor: pointer; }
 .advh { margin-top: 1.6rem; }
 @media (max-width: 820px), (orientation: portrait) and (max-width: 1000px) { html:not(.screen) #tabs .advsw { display: none; } html:not(.screen) #tabs.open .advsw { display: flex; } }
+
+/* offline: the pages that need the internet are greyed out in the settings menu */
+body.offline-net #tabs button[data-t="weather"], body.offline-net #tabs button[data-t="flights"], body.offline-net #tabs button[data-t="radar"], body.offline-net #tabs button[data-t="youtube"] { opacity: .35; pointer-events: none; }
+.offline-banner { border: 1px solid var(--line2, #888); border-radius: .6em; padding: .6em .9em; margin: .6em 0; }

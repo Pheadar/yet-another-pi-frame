@@ -1,6 +1,8 @@
 /* Sizes use viewport units so any screen resolution/orientation works. */
 :root { --u: min(1vw, 1.78vh); --fs: calc(var(--u) * 1.6); --fg: #fff; --halo: rgba(0,0,0,.85);
   /* pages (weather, setup, greeting): OLED black, or white with the light theme */
+.corner-reconnect { position: fixed; right: 1.2vw; bottom: 1.2vw; z-index: 60; opacity: .85; }
+.offline-off { opacity: .35; pointer-events: none; }
   --pg: #000; --pf: #f2f2f2; --pm: #8c8c8c; --pc: rgba(255,255,255,.07); --pl: rgba(255,255,255,.14); }
 body.light { --pg: #fff; --pf: #0a0a0a; --pm: #6b6b6b; --pc: rgba(0,0,0,.045); --pl: rgba(0,0,0,.12); }
 @font-face { font-family: "Frame Sans"; src: local("IBM Plex Sans"), local("IBMPlexSans"), url(/fonts/sans.woff); font-weight: 400; }
