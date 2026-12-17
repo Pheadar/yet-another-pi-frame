@@ -1,6 +1,6 @@
-//go:build !linux
+//go:build !linux && !darwin && !windows
 
 package main
 
-// Development stub (Windows/macOS).
-func diskUsage(path string) (total, free uint64) { return 64 << 30, 40 << 30 }
+// unknown here: the page shows no free space
+func diskUsage(path string) (total, free uint64) { return 0, 0 }
