@@ -32,7 +32,7 @@ async function connect(ssid, password) {
   $('#box').replaceChildren(el('p', { className: 'eyebrow', textContent: 'Wi-Fi' }), el('h1', { textContent: tr('wp.connectingTo', { ssid }) }), el('p', { className: 'lead', textContent: tr('wp.after') }));
 }
 fetch('/api/setup').then(r => r.json()).catch(() => ({})).then(s => {
-  setLang(s.language); translatePage(); $('#title').textContent = tr('wp.title');
+  setLang(s.language, s.name); translatePage(); $('#title').textContent = tr('wp.title');
   document.documentElement.dataset.theme = 'auto';
   return fetch('/api/wifi/scan').then(r => r.json());
 }).then(list => {

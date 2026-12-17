@@ -149,6 +149,8 @@ body.light #fBack { background: rgba(255,255,255,.75); }
 .card h1 { font-size: 2.6em; font-weight: 300; letter-spacing: -.02em; }
 .card button { color: var(--pf); background: var(--pc); border: 1px solid var(--pl); }
 .card img { width: min(32vh, 25vw); aspect-ratio: 1; background: #fff; border-radius: calc(var(--u)*1); padding: calc(var(--u)*.8); }
+.card .close { position: absolute; top: calc(var(--u)*2); right: calc(var(--u)*2); width: calc(var(--u)*6); height: calc(var(--u)*6);
+  border-radius: 50%; font-size: 1.4em; line-height: 1; padding: 0; }
 .steps { display: flex; gap: 8%; align-items: center; justify-content: center; width: 100%; }
 .steps > div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: calc(var(--u)*1.5); }
 .small { font-size: .85em; opacity: .75; } .err { color: #ff8a80; min-height: 1.3em; }

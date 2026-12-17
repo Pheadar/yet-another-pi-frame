@@ -542,10 +542,20 @@ func (a *App) routes() http.Handler {
 	// captive portal: during setup, any unknown host goes to the Wi-Fi page
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// (also http://10.42.0.1 itself: a phone on the hotspot only ever needs the Wi-Fi page)
-		if a.wifi.HotspotActive() && hotspotNet.Contains(remoteAddr(r)) && r.URL.Path != "/wifi" &&
-			!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/static/") {
-			http.Redirect(w, r, "http://10.42.0.1/wifi", http.StatusFound)
-			return
+		if a.wifi.HotspotActive() && hotspotNet.Contains(remoteAddr(r)) {
+			// any other host (the probes), and the frame's own address bare, go to the Wi-Fi page;
+			// the page's own files (fonts, scripts, api) load normally
+			if h, _, err := net.SplitHostPort(r.Host); err == nil {
+				r.Host = h
+			}
+			if r.Host != "10.42.0.1" || r.URL.Path == "/" {
+				// phones' "is there internet?" probes (generate_204, hotspot-detect.html, ncsi.txt…)
+				// get a redirect, which is what makes them open the sign-in page
+				log.Printf("wifi: setup phone %s asked %s%s, sent to the Wi-Fi page", remoteAddr(r), r.Host, r.URL.Path)
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, r, "http://10.42.0.1/wifi", http.StatusFound)
+				return
+			}
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")

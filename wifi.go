@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"log"
 	"net/netip"
@@ -104,13 +105,17 @@ func hotspotClients() int {
 
 // wpsAvailable: the router's WPS button can be used only when wpa_supplicant's control
 // interface answers to this user (Pi OS with NetworkManager's wpa_supplicant backend).
-func wpsAvailable() bool {
+// Checked once: wpa_cli waits 10 s for an answer that never comes when the service's
+// private /tmp hides its reply socket, and the status is asked for often.
+var wpsAvailable = sync.OnceValue(func() bool {
 	if _, err := exec.LookPath("wpa_cli"); err != nil {
 		return false
 	}
-	out, err := exec.Command("wpa_cli", "-i", wifiIface, "ping").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "wpa_cli", "-i", wifiIface, "ping").Output()
 	return err == nil && strings.Contains(string(out), "PONG")
-}
+})
 
 func (w *WiFi) Scan() []Network {
 	w.mu.Lock()
@@ -149,9 +154,12 @@ func (w *WiFi) Scan() []Network {
 }
 
 func (w *WiFi) Status() map[string]any {
+	// the lock covers only the fields: nmcli calls must never hold up the captive portal
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "online": online(), "wps": wpsAvailable(), "stay_offline": w.stayOff}
+	st := map[string]any{"hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "stay_offline": w.stayOff}
+	hotspot, hsSSID, hsPass := w.hotspot, w.hsSSID, w.hsPass
+	w.mu.Unlock()
+	st["online"], st["wps"] = online(), wpsAvailable()
 	if out, err := nmcli("-t", "-f", "ACTIVE,SSID,SIGNAL,FREQ,RATE", "device", "wifi", "list", "--rescan", "no"); err == nil {
 		for _, l := range strings.Split(out, "\n") {
 			if f := splitTerse(l); len(f) == 5 && f[0] == "yes" {
@@ -172,13 +180,28 @@ func (w *WiFi) Status() map[string]any {
 		}
 	}
 	st["saved"] = saved
-	if w.hotspot {
+	if hotspot {
 		esc := strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, ":", `\:`, `"`, `\"`)
-		st["hotspot_ssid"] = w.hsSSID
-		st["hotspot_qr"] = "WIFI:T:WPA;S:" + esc.Replace(w.hsSSID) + ";P:" + w.hsPass + ";;"
-		st["hotspot_pass"] = w.hsPass
+		st["hotspot_ssid"] = hsSSID
+		st["hotspot_qr"] = "WIFI:T:WPA;S:" + esc.Replace(hsSSID) + ";P:" + hsPass + ";;"
+		st["hotspot_pass"] = hsPass
 	}
 	return st
+}
+
+// hotspotUp: NetworkManager still has the setup hotspot active. On an nmcli error it
+// answers true, so the state is never dropped blindly.
+func hotspotUp() bool {
+	out, err := nmcli("-t", "-f", "NAME", "connection", "show", "--active")
+	if err != nil {
+		return true
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if l == hotspotCon {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *WiFi) HotspotActive() bool {
@@ -261,11 +284,11 @@ func (w *WiFi) onConnected() {
 }
 
 const (
-	offlineGrace = 150 * time.Second // offline this long (continuously) before the setup hotspot opens
-	offlineEvery = 20 * time.Second  // checks while offline
-	onlineEvery  = time.Minute       // checks while online (two quick nmcli calls)
-	hotspotEvery = 30 * time.Second  // checks while the hotspot is up
-	homeRetry    = 5 * time.Minute   // how often the hotspot tries the saved home network again
+	offlineGrace = 45 * time.Second // offline this long (continuously) before the setup hotspot opens
+	offlineEvery = 20 * time.Second // checks while offline
+	onlineEvery  = 30 * time.Second // checks while online (two quick nmcli calls)
+	hotspotEvery = 15 * time.Second // checks while the hotspot is up
+	homeRetry    = 5 * time.Minute  // how often the hotspot tries the saved home network again
 )
 
 // wifiSnap is what the Watch loop knows at one check.
@@ -311,11 +334,20 @@ func (w *WiFi) Watch() {
 	}
 	time.Sleep(45 * time.Second) // give saved networks time to connect
 	var offlineSince, hotspotSince time.Time
+	wasOnline := true
 	for {
 		w.mu.Lock()
 		snap := wifiSnap{hotspot: w.hotspot, busy: w.busy, stayOff: w.stayOff}
 		w.mu.Unlock()
 		wait := onlineEvery
+		if snap.hotspot && !snap.busy && !hotspotUp() { // taken down outside the app (or failed): forget it
+			log.Print("wifi: hotspot is gone")
+			w.mu.Lock()
+			w.hotspot = false
+			w.mu.Unlock()
+			snap.hotspot, hotspotSince = false, time.Time{}
+			w.hub.Broadcast("wifi", w.Status())
+		}
 		switch {
 		case snap.hotspot:
 			wait = hotspotEvery
@@ -330,8 +362,19 @@ func (w *WiFi) Watch() {
 			wait = offlineEvery
 		case snap.stayOff:
 			offlineSince, hotspotSince = time.Time{}, time.Time{}
+			if online() { // a network came back on its own: staying offline no longer applies
+				w.mu.Lock()
+				w.stayOff, w.lastError = false, ""
+				w.mu.Unlock()
+				wasOnline = true
+				w.hub.Broadcast("wifi", w.Status())
+			}
 		default:
 			snap.online = online()
+			if snap.online != wasOnline { // tell the screen and settings at once
+				wasOnline = snap.online
+				w.hub.Broadcast("wifi", w.Status())
+			}
 			if snap.online {
 				offlineSince = time.Time{}
 			} else {
