@@ -37,15 +37,16 @@ id frame &>/dev/null || useradd -m -s /usr/sbin/nologin -c "the frame" frame
 for g in video render input i2c netdev; do getent group $g >/dev/null && usermod -aG $g frame; done
 loginctl enable-linger frame
 FRAME_UID=$(id -u frame)
-# claude: remote helper account (SSH key only), LOCKED by default.
+# claude: remote helper account (SSH key only), LOCKED by default. An update leaves it as it was
+# (it may be unlocked for the remote session running that update); a fresh install locks it.
 # Unlock:  sudo usermod -e '' claude    Lock:  sudo usermod -e 1 claude
 if [ -f keys/claude.pub ]; then
-  id claude &>/dev/null || useradd -m -s /bin/bash -c "Claude Code helper" claude
+  NEWC=; id claude &>/dev/null || { useradd -m -s /bin/bash -c "Claude Code helper" claude; NEWC=1; }
   install -d -m700 -o claude -g claude /home/claude/.ssh
   install -m600 -o claude -g claude keys/claude.pub /home/claude/.ssh/authorized_keys
   passwd -l claude >/dev/null
   echo "claude ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/claude && chmod 440 /etc/sudoers.d/claude
-  usermod -e 1 claude
+  if [ -z "$UPDATE" ] || [ -n "$NEWC" ]; then usermod -e 1 claude; fi
 fi
 # owner's keys for the login user that Raspberry Pi Imager created
 if [ -f keys/owner.pub ] && [ -n "${SUDO_USER:-}" ]; then

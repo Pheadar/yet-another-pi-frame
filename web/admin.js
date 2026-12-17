@@ -73,10 +73,10 @@ function renderTabs() {
   const menu = el('button', { type: 'button', className: 'menu', onclick: () => $('#tabs').classList.toggle('open') }, el('span', { className: 'grow', textContent: tr('tab.' + tab) }));
   $('#tabs').replaceChildren(menu, ...TAB_GROUPS.flatMap(([g, ids]) => [el('div', { className: 'grp', textContent: tr(g) }), ...ids.filter(tabShown).map(id => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
     className: id === tab ? 'on' : '', dataset: { t: id } },
-    el('span', { className: 'n mono', textContent: String(TABS.filter(tabShown).indexOf(id) + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) })))]),
-    el('label', { className: 'advsw' }, el('span', { className: 'grow', textContent: tr('adv.switch') }),
-      el('input', { type: 'checkbox', className: 'sw', checked: advOn, onchange: e => { advOn = e.target.checked; localStorage.setItem('frame.adv', advOn ? '1' : '0'); applyAdv(); } })));
+    el('span', { className: 'n mono', textContent: String(TABS.filter(tabShown).indexOf(id) + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) })))]));
 }
+$('#advToggle').checked = advOn;
+$('#advToggle').onchange = e => { advOn = e.target.checked; localStorage.setItem('frame.adv', advOn ? '1' : '0'); applyAdv(); };
 function applyAdv() {
   document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
   renderTabs(); renderForms(); openTab(tabShown(tab) ? tab : 'clock');

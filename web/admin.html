@@ -27,6 +27,7 @@
     <button data-r="off" data-tt="remote.off"><i data-ic="moon"></i><span data-t="remote.offS"></span></button>
     <button id="mirrorBtn" data-tt="remote.mirror"><i data-ic="eye"></i><span data-t="remote.view"></span></button>
   </div>
+  <label id="advsw"><span data-t="adv.switch"></span><input type="checkbox" class="sw" id="advToggle"></label>
 </header>
 <div id="mirror" hidden><img id="mirrorImg" alt=""><p class="small mono" id="mirrorMsg"></p></div>
 
@@ -135,9 +136,9 @@
       <p class="small" data-t="backup.help"></p>
       <div class="row">
         <a class="btn" href="/api/backup" download data-t="backup.download"></a>
-        <label class="btn ghost"><span data-t="backup.fromFile"></span><input type="file" id="restoreFile" accept=".json,application/json" hidden></label>
+        <span class="row" data-adv hidden><label class="btn ghost"><span data-t="backup.fromFile"></span><input type="file" id="restoreFile" accept=".json,application/json" hidden></label>
         <select id="backupDates"></select>
-        <button id="restoreDate" class="ghost" data-t="backup.restoreDate"></button>
+        <button id="restoreDate" class="ghost" data-t="backup.restoreDate"></button></span>
       </div>
       <p class="small" id="backupMsg"></p>
     </div>
@@ -145,13 +146,13 @@
       <h2 data-t="sys.title"></h2>
       <p class="small mono" id="sysInfo"></p>
       <div class="row">
-        <button id="greetTest" class="ghost" data-t="sys.greet"></button>
+        <button id="greetTest" class="ghost" data-adv hidden data-t="sys.greet"></button>
         <button id="reboot" class="ghost" data-t="sys.reboot"></button>
         <button id="poweroff" class="ghost" data-t="sys.poweroff"></button>
         <button id="logout" class="ghost" data-t="sys.logout"></button>
       </div>
     </div>
-    <div class="group danger-zone">
+    <div class="group danger-zone" data-adv hidden>
       <h2 data-t="reset.title"></h2>
       <p class="small" data-t="reset.help"></p>
       <button id="resetStart" class="danger" data-t="reset.start"></button>
