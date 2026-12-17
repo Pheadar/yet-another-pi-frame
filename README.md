@@ -26,6 +26,7 @@ It was built for a **Raspberry Pi 4 with a touchscreen attached**, and that is w
 - **Night schedule:** screen off at night, or brightness that follows sunset and sunrise.
 - **Touch first**, with an on-screen keyboard; English, Portuguese (Portugal) and Romanian; light and true-black dark.
 - **Looks after itself:** signed daily updates, OS security updates, settings snapshots, recovery from power cuts.
+- **Only what you want:** the installer asks which extras to add (remote access, YouTube, Wi-Fi setup hotspot, weather, flights, radar); a slideshow-only frame installs and runs none of them. See [INSTALL.md](INSTALL.md#choosing-the-extras).
 
 ## Principles
 

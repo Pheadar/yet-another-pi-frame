@@ -1,0 +1,37 @@
+#!/bin/bash
+# the frame: choose its optional parts. Each one installs packages or runs a service, so a part
+# left out costs nothing. The choice is kept in /etc/frame/features and updates keep it.
+#   sudo frame-features                   show what is installed and choose again
+#   sudo frame-features add youtube       add one or more parts
+#   sudo frame-features remove remote     remove one or more parts
+# Parts: remote (Tailscale remote access), youtube (YouTube sponsor skipper), wifisetup (Wi-Fi setup hotspot).
+# The radar, flights and weather need nothing installed: switch them in Settings → System → Features.
+set -euo pipefail
+F=/etc/frame/features
+ALL="remote youtube wifisetup"
+declare -A ABOUT=([remote]="remote access through Tailscale" [youtube]="YouTube sponsor skipper for TVs (iSponsorBlockTV)" [wifisetup]="Wi-Fi setup hotspot when no network answers")
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
+if [ -f $F ]; then CUR=$(sed -n 's/^FEATURES="\([a-z ,]*\)"$/\1/p' $F); else CUR=$ALL; fi
+has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+check() { has "$ALL" "$1" || { echo "Unknown part: $1 (parts: $ALL)"; exit 1; }; }
+NEW=
+case "${1:-}" in
+  add) shift; [ $# -gt 0 ] || { echo "Which part? ($ALL)"; exit 1; }
+       for w in "$@"; do check "$w"; done
+       for w in $ALL; do if has "$CUR" "$w" || has "$*" "$w"; then NEW="$NEW $w"; fi; done ;;
+  remove) shift; [ $# -gt 0 ] || { echo "Which part? ($ALL)"; exit 1; }
+       for w in "$@"; do check "$w"; done
+       for w in $ALL; do if has "$CUR" "$w" && ! has "$*" "$w"; then NEW="$NEW $w"; fi; done ;;
+  "") for w in $ALL; do
+        if has "$CUR" "$w"; then d=Y/n; else d=y/N; fi
+        read -r -p "$w: ${ABOUT[$w]}? [$d] " a </dev/tty
+        case "${a:-${d:0:1}}" in [Yy]*) NEW="$NEW $w" ;; esac
+      done ;;
+  *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac
+NEW=${NEW# }
+if [ "$NEW" = "$CUR" ]; then echo "Nothing to change (${CUR:-slideshow only})."; exit 0; fi
+install -d /etc/frame
+printf '# optional parts of the frame (change with: sudo frame-features)\nFEATURES="%s"\n' "$NEW" > $F
+echo "Installing the frame again with: ${NEW:-slideshow only}"
+exec /usr/local/sbin/frame-update --reinstall

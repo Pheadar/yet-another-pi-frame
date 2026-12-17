@@ -4,6 +4,9 @@
 # By hand, from a release or the project folder:  sudo ./deploy/setup.sh   (then reboot)
 # Re-running is safe (idempotent). Nothing is asked: language, Wi-Fi, password, place and
 # remote access are set up on the screen. Optional environment variables:
+#   FRAME_FEATURES      optional parts to install, e.g. "remote youtube wifisetup" ("" = slideshow only);
+#                       kept in /etc/frame/features, so updates keep the choice (no file = all of them)
+#   FRAME_APPS          first install: switch screen extras off, e.g. "radar=0,flights=0,weather=0"
 #   FRAME_UPDATE=1      update mode (no system upgrade; hostname, Tailscale and firewall left as they are)
 #   TS_AUTHKEY          Tailscale auth key, to join a tailnet now (else: from the settings)
 #   FRAME_HOST          hostname on the network and Tailscale (first install; default "yet-another-pi-frame")
@@ -19,7 +22,20 @@ LAN_NETS=${LAN_NETS:-"10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"}
 VERSION=$(cat ../VERSION 2>/dev/null || echo dev)
 say() { echo -e "\n\033[1;36m== $*\033[0m"; }
 
-say "Packages"
+# optional parts: remote (Tailscale), youtube (iSponsorBlockTV), wifisetup (setup hotspot)
+ALL_FEATURES="remote youtube wifisetup"
+FEAT_FILE=/etc/frame/features
+known() { local o= w; for w in $(printf '%s' "$1" | tr ',' ' '); do
+  case " $ALL_FEATURES " in *" $w "*) o="$o $w" ;; *) echo "!! unknown feature: $w" >&2 ;; esac; done; echo ${o# }; }
+if [ -n "${FRAME_FEATURES+x}" ]; then FEATURES=$(known "$FRAME_FEATURES")
+elif [ -f $FEAT_FILE ]; then FEATURES=$(known "$(sed -n 's/^FEATURES="\([a-z ,]*\)"$/\1/p' $FEAT_FILE)")
+else FEATURES=$ALL_FEATURES; fi
+has() { case " $FEATURES " in *" $1 "*) return 0 ;; esac; return 1; }
+install -d /etc/frame
+printf '# optional parts of the frame (change with: sudo frame-features)\nFEATURES="%s"\n' "$FEATURES" > $FEAT_FILE
+chmod 644 $FEAT_FILE
+
+say "Packages (optional parts: ${FEATURES:-none, slideshow only})"
 export DEBIAN_FRONTEND=noninteractive
 # wait (up to 30 min) instead of failing when automatic updates are running
 echo 'DPkg::Lock::Timeout "1800";' > /etc/apt/apt.conf.d/90frame-lock
@@ -28,7 +44,8 @@ apt-get update
 apt-get -y install --no-install-recommends \
   cage cog wlopm wlr-randr grim ddcutil i2c-tools iw network-manager avahi-daemon \
   fonts-dejavu-core fonts-noto-color-emoji fonts-ibm-plex \
-  unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client python3-venv
+  unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client
+has youtube && apt-get -y install --no-install-recommends python3-venv
 # not needed on a frame
 systemctl disable --now triggerhappy.service 2>/dev/null || true
 
@@ -37,17 +54,6 @@ id frame &>/dev/null || useradd -m -s /usr/sbin/nologin -c "the frame" frame
 for g in video render input i2c netdev; do getent group $g >/dev/null && usermod -aG $g frame; done
 loginctl enable-linger frame
 FRAME_UID=$(id -u frame)
-# claude: remote helper account (SSH key only), LOCKED by default. An update leaves it as it was
-# (it may be unlocked for the remote session running that update); a fresh install locks it.
-# Unlock:  sudo usermod -e '' claude    Lock:  sudo usermod -e 1 claude
-if [ -f keys/claude.pub ]; then
-  NEWC=; id claude &>/dev/null || { useradd -m -s /bin/bash -c "Claude Code helper" claude; NEWC=1; }
-  install -d -m700 -o claude -g claude /home/claude/.ssh
-  install -m600 -o claude -g claude keys/claude.pub /home/claude/.ssh/authorized_keys
-  passwd -l claude >/dev/null
-  echo "claude ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/claude && chmod 440 /etc/sudoers.d/claude
-  if [ -z "$UPDATE" ] || [ -n "$NEWC" ]; then usermod -e 1 claude; fi
-fi
 # owner's keys for the login user that Raspberry Pi Imager created
 if [ -f keys/owner.pub ] && [ -n "${SUDO_USER:-}" ]; then
   H=$(getent passwd "$SUDO_USER" | cut -d: -f6)
@@ -68,17 +74,29 @@ install -d /usr/local/share/frame
 install -m644 release-signers /usr/local/share/frame/release-signers
 echo "$VERSION" > /usr/local/share/frame/version
 install -m755 files/frame-update /usr/local/sbin/frame-update
+install -m755 files/frame-features /usr/local/sbin/frame-features
+if [ -z "$UPDATE" ] && [ -n "${FRAME_APPS:-}" ]; then
+  sudo -u frame /usr/local/bin/frame -data /data -set-features "$FRAME_APPS"
+fi
 install -m644 files/frame-update.service files/frame-update.timer /etc/systemd/system/
 # SSH on/off from the settings (the app only asks; this root helper does it)
 install -m755 files/frame-access.sh /usr/local/sbin/frame-access
 install -m644 files/frame-access.service files/frame-access.path /etc/systemd/system/
 
+if has youtube; then
 say "YouTube sponsor skipper (iSponsorBlockTV, started from the settings)"
 id sponsorblock &>/dev/null || useradd -r -M -s /usr/sbin/nologin -G frame -c "iSponsorBlockTV" sponsorblock
 install -d -m770 -o frame -g frame /data/sponsorblock
 [ -d /opt/isponsorblocktv ] || python3 -m venv /opt/isponsorblocktv
 /opt/isponsorblocktv/bin/pip install --quiet --upgrade pip isponsorblocktv || echo "!! iSponsorBlockTV could not be installed (no network?): the YouTube settings stay unavailable"
 install -m644 files/frame-sponsorblock.service /etc/systemd/system/frame-sponsorblock.service
+else
+  say "YouTube sponsor skipper: not chosen (removed if it was there)"
+  systemctl disable --now frame-sponsorblock.service 2>/dev/null || true
+  rm -f /etc/systemd/system/frame-sponsorblock.service
+  rm -rf /opt/isponsorblocktv
+  id sponsorblock &>/dev/null && userdel sponsorblock 2>/dev/null || true
+fi
 
 say "Factory reset helper"
 install -m755 files/frame-reset.sh /usr/local/sbin/frame-reset
@@ -89,8 +107,12 @@ sed "s/__UID__/$FRAME_UID/g" files/frame.service > /etc/systemd/system/frame.ser
 install -m644 files/frame-screen.service /etc/systemd/system/frame-screen.service
 install -m644 files/frame-polkit.rules /etc/polkit-1/rules.d/50-frame.rules
 install -d /etc/NetworkManager/dnsmasq-shared.d
-install -m644 files/captive.conf /etc/NetworkManager/dnsmasq-shared.d/frame-captive.conf
-install -m755 files/frame-captive-address /etc/NetworkManager/dispatcher.d/90-frame-captive-address
+if has wifisetup; then
+  install -m644 files/captive.conf /etc/NetworkManager/dnsmasq-shared.d/frame-captive.conf
+  install -m755 files/frame-captive-address /etc/NetworkManager/dispatcher.d/90-frame-captive-address
+else
+  rm -f /etc/NetworkManager/dnsmasq-shared.d/frame-captive.conf /etc/NetworkManager/dispatcher.d/90-frame-captive-address
+fi
 # invisible mouse cursor for cage (touch only; the pages hide it too)
 B=/usr/share/icons/frame-blank/cursors; install -d $B
 printf 'Xcur\x10\0\0\0\0\0\1\0\1\0\0\0\2\0\xfd\xff\1\0\0\0\x1c\0\0\0\x24\0\0\0\2\0\xfd\xff\1\0\0\0\1\0\0\0\1\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' > $B/default
@@ -163,16 +185,26 @@ fi
 install -m644 files/jail.local /etc/fail2ban/jail.d/frame.local
 systemctl enable --now fail2ban
 
-say "Tailscale"
-if ! command -v tailscale >/dev/null; then
-  curl -fsSL https://tailscale.com/install.sh | sh
-fi
-systemctl enable --now tailscaled
-tailscale set --operator=frame   # so the settings page may connect and disconnect it
-if [ -z "$UPDATE" ]; then
-  if [ "$(hostname)" = raspberrypi ]; then hostnamectl set-hostname "$FRAME_HOST"; fi
-  if [ -n "${TS_AUTHKEY:-}" ]; then
+if [ -z "$UPDATE" ] && [ "$(hostname)" = raspberrypi ]; then hostnamectl set-hostname "$FRAME_HOST"; fi
+if has remote; then
+  say "Remote access (Tailscale)"
+  if ! command -v tailscale >/dev/null; then
+    curl -fsSL https://tailscale.com/install.sh | sh
+  fi
+  systemctl enable --now tailscaled
+  tailscale set --operator=frame   # so the settings page may connect and disconnect it
+  if [ -z "$UPDATE" ] && [ -n "${TS_AUTHKEY:-}" ]; then
     tailscale up --authkey "$TS_AUTHKEY" --hostname "$(hostname)" --advertise-tags=tag:frame || tailscale up --authkey "$TS_AUTHKEY" --hostname "$(hostname)"
+  fi
+elif command -v tailscale >/dev/null; then
+  say "Remote access: not chosen (removing Tailscale)"
+  # never cut the branch we sit on: someone logged in through Tailscale right now keeps it
+  if ss -Htn state established '( sport = :22 )' 2>/dev/null | awk '{print $NF}' | grep -qE '^(100\.|\[?fd7a:115c:a1e0:)'; then
+    echo "!! an SSH session comes through Tailscale: it stays installed for now; run again from the home network"
+  else
+    systemctl disable --now tailscaled 2>/dev/null || true
+    apt-get -y purge tailscale || true
+    rm -f /etc/apt/sources.list.d/tailscale.list /usr/share/keyrings/tailscale-archive-keyring.gpg
   fi
 fi
 
@@ -184,17 +216,29 @@ for n in $LAN_NETS; do
   ufw allow from "$n" to any port 22 proto tcp comment 'SSH'
   ufw allow from "$n" to any port 5353 proto udp comment 'mDNS'
 done
-ufw allow in on tailscale0 comment 'Tailscale'
-ufw allow in on wlan0 from 10.42.0.0/24 to any port 80 proto tcp comment 'setup hotspot page'
-ufw allow in on wlan0 to any port 67 proto udp comment 'setup hotspot DHCP'
-ufw allow in on wlan0 to any port 53 comment 'setup hotspot DNS'
+# a rule for an optional part: added when chosen, taken away when not (the comment comes first)
+opt() { local f=$1 c=$2; shift 2; if has "$f"; then ufw "$@" comment "$c"; else ufw delete "$@" >/dev/null 2>&1 || true; fi; }
+opt remote 'Tailscale' allow in on tailscale0
+opt wifisetup 'setup hotspot page' allow in on wlan0 from 10.42.0.0/24 to any port 80 proto tcp
+opt wifisetup 'setup hotspot DHCP' allow in on wlan0 to any port 67 proto udp
+opt wifisetup 'setup hotspot DNS' allow in on wlan0 to any port 53
 # phones' HTTPS "is there internet?" check must fail at once, not time out, so they look at the HTTP one
-ufw reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp comment 'setup hotspot: no HTTPS'
+opt wifisetup 'setup hotspot: no HTTPS' reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp
 # v1.3.0 sent 192.0.2.1 to the frame with a NAT rule that piled up on every reload; the
 # NetworkManager dispatcher (files/frame-captive-address) does it now
 sed -i '/^# frame: setup hotspot captive address$/,/^COMMIT$/d' /etc/ufw/before.rules
 while iptables -t nat -D PREROUTING -s 10.42.0.0/24 -d 192.0.2.1/32 -i wlan0 -p tcp -j DNAT --to-destination 10.42.0.1 2>/dev/null; do :; done
 ufw --force enable
+
+# your own additions, kept across updates: /etc/frame/local.sh (root's, writable by root only)
+L=/etc/frame/local.sh
+if [ -f $L ]; then
+  if [ "$(stat -c %u $L)" = 0 ] && [ -z "$(find $L -perm /022)" ]; then
+    say "Local additions ($L)"; bash $L || echo "!! $L failed"
+  else
+    echo "!! $L ignored: it must belong to root and be writable by root only"
+  fi
+fi
 
 # write everything to the card now: a power cut soon after an update must not leave an empty binary
 sync

@@ -210,6 +210,9 @@ function setPaused(v) {
 let mirrored = false;
 const POS = { 'top-left': 'tl', 'top-right': 'tr', 'bottom-left': 'bl', 'bottom-right': 'br', 'top-center': 'tc', 'bottom-center': 'bc' };
 const MIRROR = { tl: 'tr', tr: 'tl', bl: 'br', br: 'bl', tc: 'tc', bc: 'bc' };
+// a screen extra switched off in the settings (System → Features): no page, button, overlay or fetch
+const extraOff = m => !!cfg && ((m === 'radar' && cfg.features?.radar === false) || (m === 'flight' && cfg.features?.flights === false) ||
+  (m === 'weather' && cfg.features?.weather === false));
 function placeOverlay(el, o, visible) {
   let p = POS[o.position] || 'bl';
   if (mirrored) p = MIRROR[p];
@@ -237,7 +240,7 @@ function applyOverlays() {
   const full = mode !== 'slideshow'; // a page that covers the whole screen
   renderMenu();
   placeOverlay($('#ovClock'), cfg.clock, !full);
-  placeOverlay($('#ovWeather'), cfg.weather, !full);
+  placeOverlay($('#ovWeather'), cfg.weather, !full && !extraOff('weather'));
   renderCal();
   $('#wExtra').style.fontSize = (cfg.weather.extra_size || 0.8) + 'em';
   caption(list[order[pos]]);
@@ -258,7 +261,7 @@ function burnIn() {
 
 async function loadWeather() {
   const c = cfg.weather;
-  if (!c.enabled) return;
+  if (!c.enabled || extraOff('weather')) return;
   try {
     const w = await (await fetch('/api/weather')).json();
     const kind = wmoKind(w.code, w.is_day), u = w.units === 'fahrenheit' ? '°F' : '°';
@@ -381,6 +384,7 @@ onTap($('#wBack'), () => input('slideshow'));
 
 function setMode(m) {
   if (window.WIFI_OFFLINE && (m === 'weather' || m === 'flight' || m === 'radar')) m = 'slideshow'; // need the internet
+  if (extraOff(m)) m = 'slideshow';
   if (m === 'flight' && !activeFlight()) m = 'slideshow';
   if (mode === 'flight' && m !== 'flight') { flightHold = Date.now() + 10 * 60000; demo = null; } // back to the photos: the map comes back in 10 min
   if (m !== 'calendar') { document.querySelectorAll('.evx').forEach(x => x.remove()); $('#osk').hidden = true; }
@@ -486,7 +490,7 @@ function renderMenu() {
   if (!bar || !cfg) return;
   const ids = Array.isArray(cfg.slideshow?.menu) ? cfg.slideshow.menu : MENU_DEFAULT;
   const btn = id => bar.querySelector(`[data-cmd="${id}"]`);
-  const shown = ids.filter(id => btn(id));
+  const shown = ids.filter(id => btn(id) && !extraOff(id));
   bar.querySelectorAll('[data-cmd]').forEach(b => b.hidden = true);
   shown.forEach(id => {
     const b = btn(id);
@@ -495,7 +499,7 @@ function renderMenu() {
   });
 }
 function onFlights(list) {
-  flights = Array.isArray(list) ? list : [];
+  flights = Array.isArray(list) && !extraOff('flight') ? list : [];
   if (!cfg) return;
   renderCal();
   const f = activeFlight();
@@ -847,7 +851,7 @@ function labels() {
   framePointer(); // the page hides the system cursor (touch); a mouse gets this one
   if (!remote) attachOSK($('#osk'), window, () => {}); // typing an event's name; the editor stays above it
   connect();
-  fetch('/api/flights').then(r => r.json()).then(onFlights).catch(() => {});
+  if (!extraOff('flight')) fetch('/api/flights').then(r => r.json()).then(onFlights).catch(() => {});
   // Low power: wake only when something can change on screen.
   (function clockLoop() {
     if (screenOn) { tickClock(); renderCal(); if (mode === 'flight') drawFlight(); }

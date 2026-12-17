@@ -46,7 +46,7 @@ jobs:
       - name: Docker image runs (setup, login, photos, settings, quiet log)
         run: bash deploy/smoke.sh docker:yet-another-pi-frame:ci
       - name: Check shell scripts
-        run: for f in install.sh deploy/*.sh deploy/files/frame-update deploy/files/frame-access.sh deploy/files/frame-reset.sh; do bash -n "$f" || exit 1; done
+        run: for f in install.sh deploy/*.sh deploy/files/frame-update deploy/files/frame-features deploy/files/frame-access.sh deploy/files/frame-reset.sh; do bash -n "$f" || exit 1; done
   # the release binaries off the Pi: start, set up, log in, add a photo, change a setting, quiet log
   smoke:
     needs: changes

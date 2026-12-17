@@ -18,10 +18,33 @@ You need a Raspberry Pi 4 or newer, a microSD card and an HDMI screen. A touchsc
    ```sh
    curl -fsSL https://raw.githubusercontent.com/Pheadar/yet-another-pi-frame/main/install.sh | sudo bash
    ```
-   It downloads the latest release, checks its signatures, installs everything and restarts.
+   It downloads the latest release, checks its signatures, asks which extras you want (Enter = all of them), installs and restarts.
 3. The screen says **Hello** and walks you through language, Wi-Fi (only if offline), a password, your place (for weather and time zone) and who can reach the settings. You can do this from a phone too: the screen shows the address and a one-time code.
 
-The setup also installs iSponsorBlockTV in `/opt/isponsorblocktv` (off until you turn on "Skip sponsors on YouTube" in the YouTube tab and link a TV there). The TVs and the frame must be on the same network.
+With the YouTube extra, the setup also installs iSponsorBlockTV in `/opt/isponsorblocktv` (off until you turn on "Skip sponsors on YouTube" in the YouTube tab and link a TV there). The TVs and the frame must be on the same network.
+
+### Choosing the extras
+
+The photo slideshow, clock, calendar, settings and updates are always there. Everything else is an extra:
+
+| Extra | What it adds | Installs |
+|---|---|---|
+| `remote` | Settings from anywhere, through [Tailscale](https://tailscale.com) | Tailscale and its always-on service |
+| `youtube` | Skips sponsors and ads on TVs at home | iSponsorBlockTV (Python, about 100 MB), started only when used |
+| `wifisetup` | A setup hotspot when no Wi-Fi answers, to choose a network from a phone | Hotspot and firewall rules |
+| `weather`, `flights`, `radar` | Screen pages and overlays | Nothing: switched in Settings › System › Extras |
+
+To choose without being asked, put the options after `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Pheadar/yet-another-pi-frame/main/install.sh | sudo bash -s -- --only-slideshow
+curl -fsSL https://raw.githubusercontent.com/Pheadar/yet-another-pi-frame/main/install.sh | sudo bash -s -- --features youtube,weather
+curl -fsSL https://raw.githubusercontent.com/Pheadar/yet-another-pi-frame/main/install.sh | sudo bash -s -- --without remote
+```
+
+The choice is kept in `/etc/frame/features`, so the nightly updates keep it. To change it later, run `sudo frame-features` on the frame (or `sudo frame-features add youtube`, `sudo frame-features remove remote`): it installs the current signed release again with the new choice and removes what was left out. A frame installed before there was a choice keeps everything. To see what each part costs on your frame, run `sudo ./deploy/measure.sh` from a release folder.
+
+Your own additions (an extra SSH key, a tool you like) can go in `/etc/frame/local.sh`: the setup runs it after every install and update, if it belongs to root and only root can write it.
 
 Everything else (photos, overlays, night schedule, Wi-Fi, access, backups) is in the settings, on the screen or from any phone or PC at home.
 
