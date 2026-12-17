@@ -487,6 +487,14 @@ func (a *App) routes() http.Handler {
 		a.wifi.Connect(b.SSID, b.Password)
 		w.WriteHeader(202)
 	}))
+	m.HandleFunc("POST /api/wifi/stay-offline", localOnly(func(w http.ResponseWriter, r *http.Request) {
+		a.wifi.StayOffline()
+		w.WriteHeader(202)
+	}))
+	m.HandleFunc("POST /api/wifi/reconnect", localOnly(func(w http.ResponseWriter, r *http.Request) {
+		a.wifi.Reconnect()
+		w.WriteHeader(202)
+	}))
 	m.HandleFunc("POST /api/wifi/wps", wifiAuth(func(w http.ResponseWriter, r *http.Request) {
 		if !wpsAvailable() {
 			http.Error(w, "not_available", 404)
