@@ -7,7 +7,7 @@
 function attachOSK(osk, win, scroll) {
   const st = attachOSK.state || (attachOSK.state = { target: null, shift: false, sym: false });
   const L = [['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'], ['1234567890', '@#€%&*-+()', '!"\'/:;?_=', '.,~^ºª<>']];
-  const btn = (text, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (cls) b.className = cls; b.onclick = fn; return b; };
+  const btn = (text, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (cls) b.className = cls; b.onclick = () => { st.key = Date.now(); fn(); }; return b; }; // any key (⇧, ?123 too) keeps it open
   const row = (...kids) => { const r = document.createElement('div'); r.className = 'r'; r.append(...kids); return r; };
   const ev = (t, type) => new (t.ownerDocument.defaultView[type === 'input' ? 'Event' : 'KeyboardEvent'])(type,
     type === 'input' ? { bubbles: true } : { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true });

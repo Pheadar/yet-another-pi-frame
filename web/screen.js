@@ -16,6 +16,7 @@ const ICONS = {
   back: '<path d="M15 5l-7 7 7 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/><path class="f" d="M16 15h.01M8 9h.01" stroke-width="3"/>',
   plane: '<path d="M10.5 21l1.5-1 1.5 1v-1.5l-1-1V13l7 2.5V14l-7-4.5V4.5a1 1 0 0 0-1-1h0a1 1 0 0 0-1 1v5L3.5 14v1.5l7-2.5v5.5l-1 1z"/>',
   // weather
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -234,7 +235,7 @@ function applyOverlays() {
   b.toggle('dark-text', o.color === 'black');
   for (const st of ['shadow', 'outline', 'box', 'none']) b.toggle('st-' + st, o.style === st);
   const full = mode !== 'slideshow'; // a page that covers the whole screen
-  $('#cHide').parentElement.hidden = remote;
+  renderMenu();
   placeOverlay($('#ovClock'), cfg.clock, !full);
   placeOverlay($('#ovWeather'), cfg.weather, !full);
   renderCal();
@@ -264,6 +265,10 @@ async function loadWeather() {
     $('#wIcon').innerHTML = c.icons === 'none' ? '' : c.icons === 'color' ? EMOJI[kind] : svg(kind);
     $('#wIcon').style.color = c.icons === 'black' ? '#111' : c.icons === 'white' ? '#fff' : '';
     $('#wTemp').textContent = Math.round(w.temp) + u;
+    // rain chance as a drop that fills from the bottom (shown from 10 %)
+    const rp = Math.max(0, Math.min(100, +w.rain || 0)), DROP = 'M12 2.5C12 2.5 5 10.8 5 15.2a7 7 0 0 0 14 0C19 10.8 12 2.5 12 2.5z';
+    $('#wDrop').hidden = !(c.rain && rp >= 10);
+    $('#wDrop').innerHTML = `<svg viewBox="0 0 24 24"><clipPath id="wDropC"><rect x="0" y="${(22.2 - 19.7 * rp / 100).toFixed(2)}" width="24" height="24"/></clipPath><path d="${DROP}" clip-path="url(#wDropC)" fill="currentColor"/><path d="${DROP}" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
     $('#wMore').innerHTML = [c.show_place && esc(w.place), c.show_text && esc(T.wmo[w.code]),
       c.minmax && `${Math.round(w.min)}${u} · ${Math.round(w.max)}${u}`, c.rain && w.rain >= 20 && `${w.rain}% ${esc(tr('s.rain'))}`,
       c.wind && w.wind != null && windHTML(w.wind, w.wind_dir)].filter(Boolean).join(' · ');
@@ -371,10 +376,11 @@ function fitWeather() {
   }
   w.style.setProperty('--wk', lo);
 }
-addEventListener('resize', () => { if (mode === 'weather') fitWeather(); if (mode === 'flight') drawFlight(); });
+addEventListener('resize', () => { if (mode === 'weather') fitWeather(); if (mode === 'flight') drawFlight(); if (mode === 'radar') RADAR.draw(); });
 onTap($('#wBack'), () => input('slideshow'));
 
 function setMode(m) {
+  if (window.WIFI_OFFLINE && (m === 'weather' || m === 'flight' || m === 'radar')) m = 'slideshow'; // need the internet
   if (m === 'flight' && !activeFlight()) m = 'slideshow';
   if (mode === 'flight' && m !== 'flight') { flightHold = Date.now() + 10 * 60000; demo = null; } // back to the photos: the map comes back in 10 min
   if (m !== 'calendar') { document.querySelectorAll('.evx').forEach(x => x.remove()); $('#osk').hidden = true; }
@@ -382,6 +388,8 @@ function setMode(m) {
   $('#weather').hidden = m !== 'weather';
   $('#calendar').hidden = m !== 'calendar';
   $('#flight').hidden = m !== 'flight';
+  $('#radar').hidden = m !== 'radar';
+  if (m === 'radar') { RADAR.start($('#rCanvas'), idleBack); idleBack(); } else RADAR.stop();
   clearTimeout(weatherIdle);
   if (m === 'weather') loadForecast();
   if (m === 'calendar') drawCalendar();
@@ -395,7 +403,7 @@ function setMode(m) {
 // pages other than the photos go back to them after 2 minutes untouched
 function idleBack() {
   clearTimeout(weatherIdle);
-  if (!mirror) weatherIdle = setTimeout(() => (mode === 'weather' || mode === 'calendar') && setMode('slideshow'), 120000);
+  if (!mirror) weatherIdle = setTimeout(() => (mode === 'weather' || mode === 'calendar' || mode === 'radar') && setMode('slideshow'), 120000);
 }
 
 // ---------- calendar: events (yearly ones come back) and the flights; the list and its editor are in events.js ----------
@@ -442,12 +450,12 @@ onTap($('#calBack'), () => input('slideshow'));
 onTap($('#calAdd'), () => remote ? openSettings('#calendar') : editEvent(null));
 
 // ---------- the settings open over the screen, which stays loaded underneath: Back is instant ----------
-function openSettings(hash = '') {
+function openSettings(hash = '', query = '') {
   if ($('#adm')) return;
   const f = document.createElement('iframe'), th = cfg?.system?.theme;
   f.id = 'adm';
   f.style.background = th === 'light' || (th !== 'dark' && !matchMedia('(prefers-color-scheme: dark)').matches) ? '#fff' : '#000';
-  f.src = (remote ? '/admin?back=1' : '/admin?screen=1') + hash;
+  f.src = (remote ? '/admin?back=1' : '/admin?screen=1') + query + hash;
   hideControls();
   $('#greeting').before(f);
   document.body.classList.add('adm');
@@ -471,12 +479,27 @@ const depTime = EV.depTime;
 // about to leave (30 min before, up to an hour late), flying, or just landed
 const soon = f => f.state === 'soon' && Date.now() < depTime(f) + 60 * 60000;
 const activeFlight = () => demo || flights.find(f => f.state === 'airborne') || flights.find(soon) || flights.find(f => f.state === 'landed');
+// the home menu: the buttons the settings list, in that order (the flight one only while there is a flight)
+const MENU_DEFAULT = ['pause', 'hide', 'off', 'settings', 'weather', 'calendar', 'flight'];
+function renderMenu() {
+  const bar = $('#controls');
+  if (!bar || !cfg) return;
+  const ids = Array.isArray(cfg.slideshow?.menu) ? cfg.slideshow.menu : MENU_DEFAULT;
+  const btn = id => bar.querySelector(`[data-cmd="${id}"]`);
+  const shown = ids.filter(id => btn(id));
+  bar.querySelectorAll('[data-cmd]').forEach(b => b.hidden = true);
+  shown.forEach(id => {
+    const b = btn(id);
+    b.hidden = id === 'hide' && remote || id === 'flight' && !activeFlight();
+    bar.append(b); // reorders
+  });
+}
 function onFlights(list) {
   flights = Array.isArray(list) ? list : [];
   if (!cfg) return;
   renderCal();
   const f = activeFlight();
-  $('#cFlightB').hidden = !f;
+  renderMenu();
   if (mode === 'flight') { f ? drawFlight() : setMode('slideshow'); return; }
   if (f && (f.state === 'airborne' || f.state === 'soon') && cfg.flights?.auto_show && mode === 'slideshow' && !mirror && screenOn && Date.now() > flightHold) setMode('flight');
 }
@@ -578,6 +601,8 @@ function drawFlight() {
     `<div><div class="fs">${esc(status)}</div><div class="fx">${esc(extra)}</div></div><div class="prog"><i style="width:${(done * 100).toFixed(1)}%"></i></div>`;
 }
 onTap($('#fBack'), () => input('slideshow'));
+onTap($('#rBack'), () => input('slideshow'));
+onTap($('#rGear'), () => openSettings('#radar')); // the settings at the radar section; Back returns here, the radar still underneath
 
 // ---------- input: drag/swipe, tap, mouse, keyboard ----------
 // buttons act when the finger lifts (no waiting for the click), once: taps closer than TAP_QUIET
@@ -621,6 +646,7 @@ function command(c) {
     case 'slideshow': setMode('slideshow'); break;
     case 'weather': setMode(mode === 'weather' ? 'slideshow' : 'weather'); break;
     case 'calendar': setMode(mode === 'calendar' ? 'slideshow' : 'calendar'); break;
+    case 'radar': setMode(mode === 'radar' ? 'slideshow' : 'radar'); break;
     case 'flight': setMode(mode === 'flight' ? 'slideshow' : 'flight'); break;
     case 'flight-demo': demo = demoFlight(); setMode('flight'); clearTimeout(demoT); demoT = setTimeout(() => demo && setMode('slideshow'), 60000); break;
     case 'settings': openSettings(); break;
@@ -629,10 +655,10 @@ function command(c) {
   }
 }
 // what this screen's own controls do: on a copy, the shared ones go to the main screen
-const SHARED = new Set(['next', 'prev', 'swipe-next', 'swipe-prev', 'pause', 'play', 'slideshow', 'weather', 'calendar', 'flight']);
+const SHARED = new Set(['next', 'prev', 'swipe-next', 'swipe-prev', 'pause', 'play', 'slideshow', 'weather', 'calendar', 'flight', 'radar']);
 // Switching pages also happens here at once, so a copy never waits on (or gets stuck by) the main screen
 let pageHold = 0;
-const PAGES = new Set(['slideshow', 'weather', 'calendar', 'flight']);
+const PAGES = new Set(['slideshow', 'weather', 'calendar', 'flight', 'radar']);
 function input(c) {
   if (!mirror || !SHARED.has(c)) return command(c);
   api('/api/screen/' + c, {}).catch(() => {});
@@ -647,8 +673,8 @@ document.querySelectorAll('[data-cmd]').forEach(b => onTap(b, () => {
 // a swipe up or down on the photos opens a page (settings); the other way, back on that page, returns
 function swipeV(up) {
   const s = cfg.slideshow || {}, to = up ? s.swipe_up : s.swipe_down;
-  if (mode === 'slideshow') { if (to === 'weather' || to === 'calendar') { hideControls(); input(to); } }
-  else if ((mode === 'weather' || mode === 'calendar') && to !== mode) input('slideshow');
+  if (mode === 'slideshow') { if (to === 'weather' || to === 'calendar' || to === 'radar') { hideControls(); input(to); } }
+  else if ((mode === 'weather' || mode === 'calendar' || mode === 'radar') && to !== mode) input('slideshow');
 }
 
 // the screen is dark: a touch only wakes it, and must not press what lies underneath
@@ -664,7 +690,7 @@ for (const ev of ['pointermove', 'pointerup', 'pointercancel', 'click'])
 let drag = null;
 addEventListener('pointerdown', e => {
   touched();
-  if ((mode === 'weather' || mode === 'calendar') && !mirror) idleBack();
+  if ((mode === 'weather' || mode === 'calendar' || mode === 'radar') && !mirror) idleBack();
   if (!$('#greeting').hidden) { $('#greeting').hidden = true; return; }
   if (Date.now() - lastTap < TAP_QUIET) return; // a second, too quick tap: it would hit the page that just opened
   if (e.target.closest('button, input, .card, #greeting, #ovCal, .evx, #osk')) return;
@@ -709,13 +735,21 @@ addEventListener('keydown', e => {
 // ---------- setup (Wi-Fi), Google import, greeting, display ----------
 function renderWifi(w) {
   $('#setup').hidden = remote || (!w.hotspot && !w.busy);
-  if (w.hotspot) {
+  window.WIFI_OFFLINE = !w.online;
+  $('#reconnect').hidden = remote || !w.stay_offline;
+  $('#reconnect').title = tr('s.offlineHelp');
+  ['#cWeather', '#cFlightB', '#cRadarB'].forEach(s => $(s).classList.toggle('offline-off', !w.online));
+  if (!w.online && ['weather', 'flight', 'radar'].includes(mode)) setMode('slideshow');
+  $('#wifiQr').hidden = !w.hotspot || !w.hotspot_pass; // no empty white square while the hotspot is still starting
+  if (w.hotspot && w.hotspot_pass) {
     $('#wifiQr').src = '/api/wifi/qr?' + encodeURIComponent(w.hotspot_pass || '');
     $('#setupPass').textContent = tr('s.setupPass', { ssid: w.hotspot_ssid, pass: w.hotspot_pass });
   }
   $('#setupErr').textContent = w.busy ? tr('s.connecting') : (w.error || '');
 }
 $('#setupHere').onclick = () => location.href = '/admin?screen=1#wifi';
+$('#setupClose').onclick = $('#stayOff').onclick = () => fetch('/api/wifi/stay-offline', { method: 'POST', headers: { 'X-Frame': '1' } });
+$('#reconnect').onclick = () => fetch('/api/wifi/reconnect', { method: 'POST', headers: { 'X-Frame': '1' } });
 
 
 function greet(text) {
@@ -724,11 +758,12 @@ function greet(text) {
   $('#greeting').hidden = false;
   clearTimeout(greet.t); greet.t = setTimeout(() => $('#greeting').hidden = true, 30000);
 }
-$('#greeting').onclick = () => $('#greeting').hidden = true;
+$('#greeting').addEventListener('pointerdown', e => { e.stopPropagation(); $('#greeting').hidden = true; });
 
 let screenOn = true;
 function renderDisplay(d) {
   // software dimming (monitor without DDC/CI) and a black fallback when "off"
+  window.RADAR_DIM = !d.on || !!d.dark; // the radar's night theme: real night (sun down, or the night schedule), never just a dim setting
   $('#dim').style.opacity = !d.on ? 1 : Math.min(0.85, 1 - d.soft / 100);
   if (d.on === screenOn) return;
   screenOn = d.on;
@@ -768,8 +803,9 @@ function applyConfig(c) {
 async function refresh() {
   const s = await (await fetch('/api/screen/state')).json();
   if (!s.configured) { location.href = '/admin?screen=1'; return; } // first run: the setup
-  if (refresh.version && s.version !== refresh.version) { location.reload(); return; } // the frame was updated: load the new pages
-  refresh.version = s.version;
+  // the frame was updated (new release or new web files): load the new pages
+  if ((refresh.version && s.version !== refresh.version) || (refresh.assets && s.assets !== refresh.assets)) { location.reload(); return; }
+  refresh.version = s.version; refresh.assets = s.assets;
   remote = !!s.remote; mirror = !!s.mirror; indep = !!s.independent;
   if (!cfg) applyConfig(s.config); else cfg = s.config;
   setPlaylist(s.playlist);
@@ -800,9 +836,9 @@ function labels() {
   setLang(cfg?.system?.language, cfg?.name);
   document.body.classList.toggle('light', cfg?.system?.theme === 'light');
   $('#cHide').textContent = tr('s.hide'); $('#cOff').textContent = tr('s.off'); $('#cSettings').textContent = tr('s.settings'); $('#cWeather').textContent = tr('s.weather');
-  $('#cCal').textContent = tr('s.calendar'); $('#cFlight').textContent = tr('s.flight'); $('#calTitle').textContent = tr('s.calendar'); $('#calAddL').textContent = tr('s.addEvent');
+  $('#cCal').textContent = tr('s.calendar'); $('#cFlight').textContent = tr('s.flight'); $('#cRadar').textContent = tr('s.radar'); $('#rBack').title = tr('back'); $('#rGear').title = tr('s.settings'); $('#calTitle').textContent = tr('s.calendar'); $('#calAddL').textContent = tr('s.addEvent');
   $('#setup h1').textContent = tr('s.setupTitle'); $('#setupStep1').textContent = tr('s.setupStep1'); $('#setupStep2').textContent = tr('s.setupStep2');
-  $('#setupHere').textContent = tr('s.setupHere');
+  $('#setupHere').textContent = tr('s.setupHere'); $('#setupClose').title = tr('s.stayOff'); translatePage();
 }
 (async function boot() {
   document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = svg(el.dataset.icon));

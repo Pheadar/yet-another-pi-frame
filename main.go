@@ -16,7 +16,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +40,8 @@ type App struct {
 	wifi    *WiFi
 	weather WeatherCache
 	flights *Tracker
+	radar   *Radar
+	sponsor *Sponsor
 	data    string
 	started time.Time
 	greetMu sync.Mutex
@@ -117,6 +121,9 @@ func main() {
 		a.greet = up < 600 && cfg.Get().GreetOnBoot && cfg.Get().State.Greeted
 	}
 	a.flights = newTracker(cfg, hub)
+	a.radar = newRadar(cfg, *data)
+	a.sponsor = newSponsor(cfg, hub)
+	go a.sponsor.Sync(cfg.Get().Sponsor)
 	pruneTiles(*data)
 	go a.disp.Run()
 	go a.flights.Run()
@@ -182,6 +189,13 @@ func (a *App) routes() http.Handler {
 	fonts := map[string]string{"sans.woff": "IBMPlexSans-Regular.woff", "sans-light.woff": "IBMPlexSans-Light.woff",
 		"sans-medium.woff": "IBMPlexSans-Medium.woff", "mono.woff": "IBMPlexMono-Regular.woff"}
 	m.HandleFunc("GET /fonts/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if n := r.PathValue("name"); n == "sharetechmono.ttf" { // bundled (SIL OFL), used by the radar's tactical theme
+			w.Header().Set("Cache-Control", "public, max-age=2592000")
+			w.Header().Set("Content-Type", "font/ttf")
+			b, _ := fs.ReadFile(static, "fonts/"+n)
+			w.Write(b)
+			return
+		}
 		f, ok := fonts[r.PathValue("name")]
 		if !ok {
 			http.NotFound(w, r)
@@ -263,7 +277,7 @@ func (a *App) routes() http.Handler {
 		cur := a.sync
 		a.syncMu.Unlock()
 		writeJSON(w, map[string]any{"config": c.Public(), "playlist": a.lib.Playlist(c), "greet": greet, "remote": !isLocal(r),
-			"mirror": mirror, "independent": ps != nil && ps.Independent, "sync": cur, "version": version, "configured": c.System.PasswordHash != "", "display": a.screenDisplay(ps), "wifi": wifi})
+			"mirror": mirror, "independent": ps != nil && ps.Independent, "sync": cur, "version": version, "assets": assetsVersion(), "configured": c.System.PasswordHash != "", "display": a.screenDisplay(ps), "wifi": wifi})
 	}))
 	// the main screen says what it shows (photo, mode, paused); the copies follow
 	m.HandleFunc("POST /api/screen/sync", localOnly(func(w http.ResponseWriter, r *http.Request) {
@@ -293,7 +307,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /api/screen/{cmd}", req(func(w http.ResponseWriter, r *http.Request) {
 		cmd := r.PathValue("cmd")
 		switch cmd {
-		case "next", "prev", "swipe-next", "swipe-prev", "pause", "play", "slideshow", "settings", "weather", "flight", "calendar", "flight-demo":
+		case "next", "prev", "swipe-next", "swipe-prev", "pause", "play", "slideshow", "settings", "weather", "flight", "calendar", "radar", "flight-demo":
 			a.hub.Broadcast("command", cmd)
 		case "touch":
 			a.disp.Touch()
@@ -397,7 +411,43 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /api/screen/display", req(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.screenDisplay(a.auth.pairedScreen(r)))
 	}))
+	m.HandleFunc("GET /api/sponsor", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.sponsor.Status()) }))
+	m.HandleFunc("POST /api/sponsor/pair", req(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&in) != nil {
+			http.Error(w, "bad_config", 400)
+			return
+		}
+		if err := a.sponsor.Add(in.Code); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	m.HandleFunc("DELETE /api/sponsor/device/{id}", req(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.sponsor.Remove(r.PathValue("id")); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		w.WriteHeader(204)
+	}))
 	m.HandleFunc("GET /api/flights", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.flights.Status()) }))
+	m.HandleFunc("GET /api/radar/terrain", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.terrain()) }))
+	m.HandleFunc("GET /api/radar/info", req(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, a.radar.Info(r.URL.Query().Get("hex"), r.URL.Query().Get("cs")))
+	}))
+	m.HandleFunc("GET /api/radar/airport", req(func(w http.ResponseWriter, r *http.Request) {
+		o, ok := a.radar.AirportInfo(r.URL.Query().Get("icao"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, o)
+	}))
+	m.HandleFunc("GET /api/radar/silhouette", req(a.radar.sil.serve))
+	m.HandleFunc("GET /api/radar", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.Status()) }))
 	m.HandleFunc("GET /tiles/{style}/{z}/{x}/{y}", req(a.tile))
 	m.HandleFunc("GET /api/weather", req(func(w http.ResponseWriter, r *http.Request) {
 		wt, err := a.weather.Get(a.cfg.Get().ForScreen(a.auth.pairedScreen(r)))
@@ -435,6 +485,22 @@ func (a *App) routes() http.Handler {
 			return
 		}
 		a.wifi.Connect(b.SSID, b.Password)
+		w.WriteHeader(202)
+	}))
+	m.HandleFunc("POST /api/wifi/stay-offline", localOnly(func(w http.ResponseWriter, r *http.Request) {
+		a.wifi.StayOffline()
+		w.WriteHeader(202)
+	}))
+	m.HandleFunc("POST /api/wifi/reconnect", localOnly(func(w http.ResponseWriter, r *http.Request) {
+		a.wifi.Reconnect()
+		w.WriteHeader(202)
+	}))
+	m.HandleFunc("POST /api/wifi/wps", wifiAuth(func(w http.ResponseWriter, r *http.Request) {
+		if !wpsAvailable() {
+			http.Error(w, "not_available", 404)
+			return
+		}
+		a.wifi.WPS()
 		w.WriteHeader(202)
 	}))
 
@@ -475,10 +541,21 @@ func (a *App) routes() http.Handler {
 
 	// captive portal: during setup, any unknown host goes to the Wi-Fi page
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.wifi.HotspotActive() && hotspotNet.Contains(remoteAddr(r)) && !strings.HasPrefix(r.Host, "10.42.0.1") &&
-			!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/static/") {
-			http.Redirect(w, r, "http://10.42.0.1/wifi", http.StatusFound)
-			return
+		// (also http://10.42.0.1 itself: a phone on the hotspot only ever needs the Wi-Fi page)
+		if a.wifi.HotspotActive() && hotspotNet.Contains(remoteAddr(r)) {
+			// any other host (the probes), and the frame's own address bare, go to the Wi-Fi page;
+			// the page's own files (fonts, scripts, api) load normally
+			if h, _, err := net.SplitHostPort(r.Host); err == nil {
+				r.Host = h
+			}
+			if r.Host != "10.42.0.1" || r.URL.Path == "/" {
+				// phones' "is there internet?" probes (generate_204, hotspot-detect.html, ncsi.txt…)
+				// get a redirect, which is what makes them open the sign-in page
+				log.Printf("wifi: setup phone %s asked %s%s, sent to the Wi-Fi page", remoteAddr(r), r.Host, r.URL.Path)
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, r, "http://10.42.0.1/wifi", http.StatusFound)
+				return
+			}
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -553,6 +630,7 @@ func (a *App) saveConfig(w http.ResponseWriter, r *http.Request) {
 	// fresh slices so decoding doesn't alias the stored config
 	nc.Slideshow.Albums, nc.Schedule.Brightness, nc.Schedule.NightDays, nc.Weather.Extra = nil, nil, nil, nil
 	nc.Calendar.Events, nc.Flights.List = nil, nil
+	nc.Sponsor.Devices, nc.Sponsor.Categories = nil, nil
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&nc); err != nil {
 		http.Error(w, "bad_config", 400)
 		return
@@ -592,9 +670,22 @@ func (a *App) applyConfig(nc Config) error {
 		nc.Slideshow.Transition = "fade"
 	}
 	for _, p := range []*string{&nc.Slideshow.SwipeUp, &nc.Slideshow.SwipeDown} {
-		if *p != "weather" && *p != "calendar" {
+		if *p != "weather" && *p != "calendar" && *p != "radar" {
 			*p = "none"
 		}
+	}
+	nc.Slideshow.Menu = cleanMenu(nc.Slideshow.Menu)
+	nc.Sponsor = cleanSponsor(nc.Sponsor, old.Sponsor)
+	nc.Radar.RadiusKm = min(max(nc.Radar.RadiusKm, 10), 250)
+	nc.Radar.Place = strings.TrimSpace(nc.Radar.Place)
+	if nc.Radar.Lat < -90 || nc.Radar.Lat > 90 || nc.Radar.Lon < -180 || nc.Radar.Lon > 180 {
+		nc.Radar.Place, nc.Radar.Lat, nc.Radar.Lon = "", 0, 0
+	}
+	if !slices.Contains([]string{"phosphor", "amber", "atc", "tactical", "night"}, nc.Radar.Theme) {
+		nc.Radar.Theme = "phosphor"
+	}
+	if nc.Radar.Units != "metric" {
+		nc.Radar.Units = "aviation"
 	}
 	// the key is never sent back: empty with key_set keeps the stored one; key_set off removes it
 	nc.Flights.APIKey = strings.TrimSpace(nc.Flights.APIKey)
@@ -613,6 +704,9 @@ func (a *App) applyConfig(nc Config) error {
 		a.hub.Broadcast("config", nc.Public())
 		go a.disp.Tick()
 		go a.flights.Poke()
+		if !reflect.DeepEqual(nc.Sponsor, old.Sponsor) {
+			go a.sponsor.Sync(nc.Sponsor)
+		}
 	}
 	return err
 }
@@ -750,4 +844,16 @@ func webStamp(static fs.FS) string {
 		return nil
 	})
 	return hex.EncodeToString(h.Sum(nil))[:10]
+}
+
+// cleanMenu: known buttons only, each once, in the given order
+func cleanMenu(in []string) []string {
+	out, seen := []string{}, map[string]bool{}
+	for _, id := range in {
+		if !seen[id] && slices.Contains(menuIDs, id) {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }

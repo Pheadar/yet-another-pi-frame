@@ -1,0 +1,19 @@
+[Unit]
+Description=the frame: skip sponsors and ads on linked YouTube TVs (iSponsorBlockTV)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+TimeoutStopSec=10
+User=sponsorblock
+SupplementaryGroups=frame
+# settings are written by the frame (config.json); --data is a top-level flag (verified on the Pi: `iSponsorBlockTV --help`), no subcommand needed
+ExecStart=/opt/isponsorblocktv/bin/iSponsorBlockTV --data /data/sponsorblock
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/data/sponsorblock
+# no [Install]: not enabled at boot, the frame starts and stops it from the settings

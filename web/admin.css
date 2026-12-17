@@ -28,6 +28,8 @@
 #tabs button:hover { color: var(--fg); }
 #tabs button.on { color: var(--fg); background: var(--bg2); font-weight: 500; }
 #tabs .menu { display: none; }
+#tabs .grp { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); opacity: .8; padding: 1rem .75rem .25rem; }
+#tabs .grp:first-of-type { padding-top: 0; }
 main { padding: 2rem 1.5rem 6rem; min-width: 0; }
 h1.pt { font: 300 clamp(2rem, 4.5vw, 3rem)/1.05 var(--sans); letter-spacing: -.035em; margin: .2rem 0 1.75rem; }
 .group { border-top: 1px solid var(--fg); padding: 1.1rem 0 2rem; }
@@ -168,6 +170,7 @@ body.screen .center { min-height: 100vh; }
   #tabs { flex-direction: column; overflow: visible; }
   #tabs button { gap: .45rem; min-height: 2.6rem; }
   #tabs button:not(.menu) { display: none; } #tabs.open button { display: flex; }
+  #tabs .grp { display: none; padding: .7rem .75rem .1rem; } #tabs.open .grp { display: block; }
   #tabs .menu { display: flex; color: var(--fg); font-weight: 500; text-align: left; }
   #tabs .menu::after { content: ""; width: .5em; height: .5em; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-25%) rotate(45deg); flex: none; }
   #tabs.open .menu::after { transform: translateY(25%) rotate(-135deg); }
@@ -208,3 +211,13 @@ body.screen select[data-pick] { display: none; }
 .field .cal-list { width: 100%; } .fls .cev { cursor: pointer; } .fls > .row { margin-top: .8rem; }
 #osk.pad .r button { min-width: 14vw; } #osk.pad { left: auto; right: 0; width: min(100%, 60vw); border-left: 1px solid var(--line2); }
 .chips > .row select, .chips > .row .pickb { width: auto; }
+/* long controls (TV list, pairing code, categories) sit under their label, full width */
+.field.stack { grid-template-columns: 1fr; } .field.stack > label { justify-self: start; } .field.stack .hint { grid-column: 1; } .field.stack > div > .pts, .field.stack > div > .row { width: 100%; }
+.row.ytadd input { flex: 1; min-width: 11rem; max-width: 16rem; letter-spacing: .08em; }
+/* the "Advanced settings" switch at the foot of the menu, and the heading over advanced rows */
+#advsw { margin-left: .4rem; display: flex; align-items: center; gap: .6rem; color: var(--mut); font-size: .9rem; cursor: pointer; white-space: nowrap; }
+.advh { margin-top: 1.6rem; }
+
+/* offline: the pages that need the internet are greyed out in the settings menu */
+body.offline-net #tabs button[data-t="weather"], body.offline-net #tabs button[data-t="flights"], body.offline-net #tabs button[data-t="radar"], body.offline-net #tabs button[data-t="youtube"] { opacity: .35; pointer-events: none; }
+.offline-banner { border: 1px solid var(--line2, #888); border-radius: .6em; padding: .6em .9em; margin: .6em 0; }

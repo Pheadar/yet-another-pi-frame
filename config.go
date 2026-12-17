@@ -28,8 +28,23 @@ type SlideshowConf struct {
 	DatePos      string   `json:"date_pos"`      // bottom, top
 	PairPortrait bool     `json:"pair_portrait"` // two portrait photos side by side now and then (landscape screens)
 	PairChance   int      `json:"pair_chance"`   // %, how often a portrait photo gets a partner
-	SwipeUp      string   `json:"swipe_up"`      // page a swipe up opens: weather, calendar or none
+	SwipeUp      string   `json:"swipe_up"`      // page a swipe up opens: weather, calendar, radar or none
 	SwipeDown    string   `json:"swipe_down"`
+	Menu         []string `json:"menu"` // the home menu's buttons, in order (see menuIDs)
+}
+
+// menuIDs: the buttons the home menu can hold; the default leaves the radar out
+var menuIDs = []string{"pause", "hide", "off", "settings", "weather", "calendar", "flight", "radar"}
+
+// RadarConf: the radar page (live aircraft around the weather place)
+type RadarConf struct {
+	RadiusKm  int     `json:"radius_km"` // 10..250
+	Units     string  `json:"units"`     // aviation (ft, kt), metric (m, km/h)
+	Place     string  `json:"place"`     // its own place; empty (and no lat/lon) = the weather place
+	Lat       float64 `json:"lat"`
+	Lon       float64 `json:"lon"`
+	Theme     string  `json:"theme"`      // phosphor, amber, atc, tactical, night
+	NightAuto bool    `json:"night_auto"` // use the night theme at night (sun down at the weather place, or the night schedule)
 }
 
 type OverlaysConf struct {
@@ -178,6 +193,8 @@ type Config struct {
 	Schedule  ScheduleConf  `json:"schedule"`
 	Calendar  CalendarConf  `json:"calendar"`
 	Flights   FlightsConf   `json:"flights"`
+	Radar     RadarConf     `json:"radar"`
+	Sponsor   SponsorConf   `json:"sponsor"` // skip sponsors on TVs linked to YouTube (iSponsorBlockTV)
 	System    struct {
 		PasswordHash string `json:"password_hash"`
 		Language     string `json:"language"` // en, pt, ro
@@ -203,6 +220,9 @@ func defaultConfig() *Config {
 	s.Albums, s.Background, s.Fit, s.ShowDate, s.DatePos = []string{}, "blur", "contain", true, "bottom"
 	s.PairPortrait, s.PairChance = true, 50
 	s.SwipeUp, s.SwipeDown = "weather", "calendar"
+	s.Menu = []string{"pause", "hide", "off", "settings", "weather", "calendar", "flight"}
+	c.Radar.RadiusKm, c.Radar.Units, c.Radar.Theme, c.Radar.NightAuto = 50, "aviation", "phosphor", true
+	c.Sponsor = defaultSponsor()
 	c.Overlays.Color, c.Overlays.Style, c.Overlays.Shift = "white", "shadow", true
 	c.Overlays.Swap, c.Overlays.SwapMin, c.Overlays.SwapMax = true, 30, 60
 	c.Clock.Overlay = Overlay{true, "bottom-left", 1, 0.9}
