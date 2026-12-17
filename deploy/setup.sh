@@ -187,6 +187,8 @@ ufw allow in on tailscale0 comment 'Tailscale'
 ufw allow in on wlan0 from 10.42.0.0/24 to any port 80 proto tcp comment 'setup hotspot page'
 ufw allow in on wlan0 to any port 67 proto udp comment 'setup hotspot DHCP'
 ufw allow in on wlan0 to any port 53 comment 'setup hotspot DNS'
+# phones' HTTPS "is there internet?" check must fail at once, not time out, so they look at the HTTP one
+ufw reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp comment 'setup hotspot: no HTTPS'
 ufw --force enable
 
 say "the frame $VERSION installed."
