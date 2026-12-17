@@ -751,12 +751,10 @@ function greet(text) {
 }
 $('#greeting').onclick = () => $('#greeting').hidden = true;
 
-// the radar's "night" theme (night_auto) starts when the schedule dims the screen below this brightness (percent); the Frame has no other night flag while the screen is on
-const RADAR_DIM_BELOW = 80;
 let screenOn = true;
 function renderDisplay(d) {
   // software dimming (monitor without DDC/CI) and a black fallback when "off"
-  window.RADAR_DIM = !d.on || (d.level >= 0 && d.level < RADAR_DIM_BELOW);
+  window.RADAR_DIM = !d.on || !!d.dark; // the radar's night theme: real night (sun down, or the night schedule), never just a dim setting
   $('#dim').style.opacity = !d.on ? 1 : Math.min(0.85, 1 - d.soft / 100);
   if (d.on === screenOn) return;
   screenOn = d.on;

@@ -44,7 +44,7 @@ type RadarConf struct {
 	Lat       float64 `json:"lat"`
 	Lon       float64 `json:"lon"`
 	Theme     string  `json:"theme"`      // phosphor, amber, atc, tactical, night
-	NightAuto bool    `json:"night_auto"` // use the night theme while the screen is dimmed or asleep
+	NightAuto bool    `json:"night_auto"` // use the night theme at night (sun down at the weather place, or the night schedule)
 }
 
 type OverlaysConf struct {
