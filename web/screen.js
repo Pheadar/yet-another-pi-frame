@@ -597,7 +597,7 @@ function drawFlight() {
 }
 onTap($('#fBack'), () => input('slideshow'));
 onTap($('#rBack'), () => input('slideshow'));
-onTap($('#rGear'), () => openSettings('#flights', '&section=radar')); // the settings at the radar section; Back returns here, the radar still underneath
+onTap($('#rGear'), () => openSettings('#radar')); // the settings at the radar section; Back returns here, the radar still underneath
 
 // ---------- input: drag/swipe, tap, mouse, keyboard ----------
 // buttons act when the finger lifts (no waiting for the click), once: taps closer than TAP_QUIET

@@ -2,6 +2,16 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## Unreleased
+
+### YouTube
+- A new YouTube tab can skip sponsor segments and ads on TVs you link to the frame. On the TV, open YouTube, then Settings, then Link with TV code, and type the 12-digit code in the settings. It uses [iSponsorBlockTV](https://github.com/dmunozv04/iSponsorBlockTV), installed by the setup on the Pi only.
+- Choose which kinds of segment to skip, and whether to mute or skip ads and play the next video automatically.
+
+### Settings
+- The tabs are grouped under headings: Slideshow, Pages, Extras and Frame.
+- The radar settings have their own Radar tab, out of Flights.
+
 ## v1.3.0
 
 ### Radar

@@ -194,6 +194,7 @@ type Config struct {
 	Calendar  CalendarConf  `json:"calendar"`
 	Flights   FlightsConf   `json:"flights"`
 	Radar     RadarConf     `json:"radar"`
+	Sponsor   SponsorConf   `json:"sponsor"` // skip sponsors on TVs linked to YouTube (iSponsorBlockTV)
 	System    struct {
 		PasswordHash string `json:"password_hash"`
 		Language     string `json:"language"` // en, pt, ro
@@ -221,6 +222,7 @@ func defaultConfig() *Config {
 	s.SwipeUp, s.SwipeDown = "weather", "calendar"
 	s.Menu = []string{"pause", "hide", "off", "settings", "weather", "calendar", "flight"}
 	c.Radar.RadiusKm, c.Radar.Units, c.Radar.Theme, c.Radar.NightAuto = 50, "aviation", "phosphor", true
+	c.Sponsor = defaultSponsor()
 	c.Overlays.Color, c.Overlays.Style, c.Overlays.Shift = "white", "shadow", true
 	c.Overlays.Swap, c.Overlays.SwapMin, c.Overlays.SwapMax = true, 30, 60
 	c.Clock.Overlay = Overlay{true, "bottom-left", 1, 0.9}

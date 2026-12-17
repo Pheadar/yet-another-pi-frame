@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,6 +41,7 @@ type App struct {
 	weather WeatherCache
 	flights *Tracker
 	radar   *Radar
+	sponsor *Sponsor
 	data    string
 	started time.Time
 	greetMu sync.Mutex
@@ -120,6 +122,8 @@ func main() {
 	}
 	a.flights = newTracker(cfg, hub)
 	a.radar = newRadar(cfg, *data)
+	a.sponsor = newSponsor(cfg, hub)
+	go a.sponsor.Sync(cfg.Get().Sponsor)
 	pruneTiles(*data)
 	go a.disp.Run()
 	go a.flights.Run()
@@ -407,6 +411,28 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /api/screen/display", req(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.screenDisplay(a.auth.pairedScreen(r)))
 	}))
+	m.HandleFunc("GET /api/sponsor", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.sponsor.Status()) }))
+	m.HandleFunc("POST /api/sponsor/pair", req(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&in) != nil {
+			http.Error(w, "bad_config", 400)
+			return
+		}
+		if err := a.sponsor.Add(in.Code); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	m.HandleFunc("DELETE /api/sponsor/device/{id}", req(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.sponsor.Remove(r.PathValue("id")); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		w.WriteHeader(204)
+	}))
 	m.HandleFunc("GET /api/flights", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.flights.Status()) }))
 	m.HandleFunc("GET /api/radar/terrain", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.terrain()) }))
 	m.HandleFunc("GET /api/radar/info", req(func(w http.ResponseWriter, r *http.Request) {
@@ -577,6 +603,7 @@ func (a *App) saveConfig(w http.ResponseWriter, r *http.Request) {
 	// fresh slices so decoding doesn't alias the stored config
 	nc.Slideshow.Albums, nc.Schedule.Brightness, nc.Schedule.NightDays, nc.Weather.Extra = nil, nil, nil, nil
 	nc.Calendar.Events, nc.Flights.List = nil, nil
+	nc.Sponsor.Devices, nc.Sponsor.Categories = nil, nil
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&nc); err != nil {
 		http.Error(w, "bad_config", 400)
 		return
@@ -621,6 +648,7 @@ func (a *App) applyConfig(nc Config) error {
 		}
 	}
 	nc.Slideshow.Menu = cleanMenu(nc.Slideshow.Menu)
+	nc.Sponsor = cleanSponsor(nc.Sponsor, old.Sponsor)
 	nc.Radar.RadiusKm = min(max(nc.Radar.RadiusKm, 10), 250)
 	nc.Radar.Place = strings.TrimSpace(nc.Radar.Place)
 	if nc.Radar.Lat < -90 || nc.Radar.Lat > 90 || nc.Radar.Lon < -180 || nc.Radar.Lon > 180 {
@@ -649,6 +677,9 @@ func (a *App) applyConfig(nc Config) error {
 		a.hub.Broadcast("config", nc.Public())
 		go a.disp.Tick()
 		go a.flights.Poke()
+		if !reflect.DeepEqual(nc.Sponsor, old.Sponsor) {
+			go a.sponsor.Sync(nc.Sponsor)
+		}
 	}
 	return err
 }
