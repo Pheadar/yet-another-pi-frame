@@ -277,7 +277,7 @@ func (a *App) routes() http.Handler {
 		cur := a.sync
 		a.syncMu.Unlock()
 		writeJSON(w, map[string]any{"config": c.Public(), "playlist": a.lib.Playlist(c), "greet": greet, "remote": !isLocal(r),
-			"mirror": mirror, "independent": ps != nil && ps.Independent, "sync": cur, "version": version, "configured": c.System.PasswordHash != "", "display": a.screenDisplay(ps), "wifi": wifi})
+			"mirror": mirror, "independent": ps != nil && ps.Independent, "sync": cur, "version": version, "assets": assetsVersion(), "configured": c.System.PasswordHash != "", "display": a.screenDisplay(ps), "wifi": wifi})
 	}))
 	// the main screen says what it shows (photo, mode, paused); the copies follow
 	m.HandleFunc("POST /api/screen/sync", localOnly(func(w http.ResponseWriter, r *http.Request) {
