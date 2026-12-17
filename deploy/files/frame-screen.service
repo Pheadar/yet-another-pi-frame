@@ -5,6 +5,7 @@ Wants=frame.service
 Conflicts=getty@tty1.service
 
 [Service]
+TimeoutStopSec=10
 User=frame
 PAMName=login
 TTYPath=/dev/tty1
