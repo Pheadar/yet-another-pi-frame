@@ -765,6 +765,13 @@ async function loadWifi() {
   $('#wifiErr').textContent = w.busy ? tr('connecting') : errText(w.error || '');
   loadWifi.t = setTimeout(loadWifi, w.busy ? 2000 : 10000);
 }
+// 👁 button that shows or hides a password field's text
+function showPw(pw) {
+  const b = el('button', { type: 'button', className: 'ghost', textContent: '👁', title: tr('pw.show') });
+  b.onpointerdown = e => e.preventDefault(); // keep the field (and the on-screen keyboard) focused
+  b.onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; b.classList.toggle('on', pw.type === 'text'); };
+  return b;
+}
 // a list of networks to join; done() after a connect request
 function wifiList(ul, done) {
   ul.replaceChildren(el('li', { className: 'small', textContent: tr('wifi.searching') }));
@@ -774,7 +781,7 @@ function wifiList(ul, done) {
       const go = async () => { await api('/api/wifi/connect', { ssid: n.ssid, password: pw.value }); toast(tr('connecting')); done?.(); };
       pw.onkeydown = e => e.key === 'Enter' && go();
       return el('li', { className: n.active ? 'on' : '' }, el('span', { className: 'grow', textContent: n.ssid },
-        el('span', { className: 'small mono', textContent: ` ${n.secure ? '🔒' : ''} ${n.signal}%` })), pw, el('button', { textContent: tr('connect'), onclick: go }));
+        el('span', { className: 'small mono', textContent: ` ${n.secure ? '🔒' : ''} ${n.signal}%` })), pw, n.secure ? showPw(pw) : '', el('button', { textContent: tr('connect'), onclick: go }));
     }));
     if (!list?.length) ul.replaceChildren(el('li', { className: 'small', textContent: tr('wifi.noneFound') }));
   }).catch(e => ul.replaceChildren(el('li', { className: 'err', textContent: e.message })));
@@ -1076,7 +1083,11 @@ async function start() {
   const es = new EventSource('/api/events');
   es.addEventListener('wifi', e => { setOfflineNet(JSON.parse(e.data)); !$('[data-tab=network]').hidden && loadWifi(); });
 // offline: the internet pages are greyed out (CSS: body.offline-net)
-function setOfflineNet(w) { const off = !!w && !w.online; document.body.classList.toggle('offline-net', off); $('#offBanner').hidden = !off; }
+function setOfflineNet(w) {
+  const off = !!w && !w.online;
+  document.body.classList.toggle('offline-net', off); $('#offBanner').hidden = !off;
+  $('#openGroup').hidden = off; // no other device can reach the frame without a network
+}
 api('/api/wifi').then(setOfflineNet).catch(() => {});
   es.addEventListener('config', e => { const c = JSON.parse(e.data); if (c.system.language !== LANG) { cfg = c; applyLang(c.system.language); } });
 }

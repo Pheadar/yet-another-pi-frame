@@ -38,7 +38,8 @@ fetch('/api/setup').then(r => r.json()).catch(() => ({})).then(s => {
 }).then(list => {
   $('#list').replaceChildren(...(list || []).map(n => {
     const pw = el('input', { type: 'password', placeholder: tr('password'), hidden: !n.secure });
-    return el('li', {}, el('span', { className: 'grow', textContent: `${n.ssid} ${n.secure ? '🔒' : ''}` }), pw, el('button', { textContent: tr('connect'), onclick: () => connect(n.ssid, pw.value) }));
+    const eye = el('button', { type: 'button', className: 'ghost', textContent: '👁', title: tr('pw.show'), hidden: !n.secure, onclick: () => pw.type = pw.type === 'password' ? 'text' : 'password' });
+    return el('li', {}, el('span', { className: 'grow', textContent: `${n.ssid} ${n.secure ? '🔒' : ''}` }), pw, eye, el('button', { textContent: tr('connect'), onclick: () => connect(n.ssid, pw.value) }));
   }));
   if (!list || !list.length) $('#list').replaceChildren(el('li', { className: 'small', textContent: tr('wifi.noneFound') }));
 });
