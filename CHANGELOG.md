@@ -2,6 +2,10 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## v1.3.1
+
+- Wi-Fi setup: phones' "sign in to network" page now opens through a small NetworkManager hook instead of a firewall rule that piled up copies on every update.
+
 ## v1.3.0
 
 ### Radar
