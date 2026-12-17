@@ -90,6 +90,7 @@ install -m644 files/frame-screen.service /etc/systemd/system/frame-screen.servic
 install -m644 files/frame-polkit.rules /etc/polkit-1/rules.d/50-frame.rules
 install -d /etc/NetworkManager/dnsmasq-shared.d
 install -m644 files/captive.conf /etc/NetworkManager/dnsmasq-shared.d/frame-captive.conf
+install -m755 files/frame-captive-address /etc/NetworkManager/dispatcher.d/90-frame-captive-address
 # invisible mouse cursor for cage (touch only; the pages hide it too)
 B=/usr/share/icons/frame-blank/cursors; install -d $B
 printf 'Xcur\x10\0\0\0\0\0\1\0\1\0\0\0\2\0\xfd\xff\1\0\0\0\x1c\0\0\0\x24\0\0\0\2\0\xfd\xff\1\0\0\0\1\0\0\0\1\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' > $B/default
@@ -189,14 +190,11 @@ ufw allow in on wlan0 to any port 67 proto udp comment 'setup hotspot DHCP'
 ufw allow in on wlan0 to any port 53 comment 'setup hotspot DNS'
 # phones' HTTPS "is there internet?" check must fail at once, not time out, so they look at the HTTP one
 ufw reject in on wlan0 from 10.42.0.0/24 to any port 443 proto tcp comment 'setup hotspot: no HTTPS'
-# the captive DNS answers 192.0.2.1 (see files/captive.conf); hand that address to the frame itself
-if ! grep -q 'frame: setup hotspot' /etc/ufw/before.rules; then
-  { printf '%s\n' '# frame: setup hotspot captive address' '*nat' ':PREROUTING ACCEPT [0:0]' \
-      '-A PREROUTING -i wlan0 -s 10.42.0.0/24 -d 192.0.2.1 -p tcp -j DNAT --to-destination 10.42.0.1' 'COMMIT'
-    cat /etc/ufw/before.rules; } > /etc/ufw/before.rules.new && mv /etc/ufw/before.rules.new /etc/ufw/before.rules
-fi
+# v1.3.0 sent 192.0.2.1 to the frame with a NAT rule that piled up on every reload; the
+# NetworkManager dispatcher (files/frame-captive-address) does it now
+sed -i '/^# frame: setup hotspot captive address$/,/^COMMIT$/d' /etc/ufw/before.rules
+while iptables -t nat -D PREROUTING -s 10.42.0.0/24 -d 192.0.2.1/32 -i wlan0 -p tcp -j DNAT --to-destination 10.42.0.1 2>/dev/null; do :; done
 ufw --force enable
-ufw reload >/dev/null
 
 # write everything to the card now: a power cut soon after an update must not leave an empty binary
 sync
