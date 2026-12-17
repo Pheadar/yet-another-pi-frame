@@ -487,6 +487,14 @@ func (a *App) routes() http.Handler {
 		a.wifi.Connect(b.SSID, b.Password)
 		w.WriteHeader(202)
 	}))
+	m.HandleFunc("POST /api/wifi/wps", wifiAuth(func(w http.ResponseWriter, r *http.Request) {
+		if !wpsAvailable() {
+			http.Error(w, "not_available", 404)
+			return
+		}
+		a.wifi.WPS()
+		w.WriteHeader(202)
+	}))
 
 	a.setupRoutes(m)
 	a.accessRoutes(m)

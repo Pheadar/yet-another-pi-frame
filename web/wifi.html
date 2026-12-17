@@ -17,6 +17,9 @@
     <p class="lead" data-t="wp.text"></p>
     <ul class="list" id="list"><li class="small" data-t="wp.loading"></li></ul>
     <div class="row"><input id="other" data-tp="wp.other" class="grow"><input id="otherPw" type="password" data-tp="password" class="grow"><button id="otherBtn" data-t="connect"></button></div>
+    <details class="hints"><summary data-t="wp.hintTitle"></summary><p class="small" data-t="wp.iphone"></p><p class="small" data-t="wp.android"></p></details>
+    <div id="wpsBox" hidden><p class="small" data-t="wp.wpsHint"></p><button id="wpsBtn" data-t="wp.wps"></button></div>
+    <p class="small" data-t="wp.fallback"></p>
   </div>
 </section>
 <script>
@@ -40,6 +43,11 @@ fetch('/api/setup').then(r => r.json()).catch(() => ({})).then(s => {
   if (!list || !list.length) $('#list').replaceChildren(el('li', { className: 'small', textContent: tr('wifi.noneFound') }));
 });
 $('#otherBtn').onclick = () => $('#other').value && connect($('#other').value, $('#otherPw').value);
+// The router's WPS button: offered only when this Pi can use it (hidden quietly otherwise).
+fetch('/api/wifi').then(r => r.json()).then(s => { if (s.wps) $('#wpsBox').hidden = false; }).catch(() => {});
+$('#wpsBtn').onclick = () => fetch('/api/wifi/wps', { method: 'POST', headers: { 'X-Frame': '1' } }).then(r => {
+  if (r.ok) $('#box').replaceChildren(el('p', { className: 'eyebrow', textContent: 'Wi-Fi' }), el('p', { className: 'lead', textContent: tr('wp.after') }));
+});
 </script>
 </body>
 </html>
