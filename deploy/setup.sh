@@ -28,7 +28,7 @@ apt-get update
 apt-get -y install --no-install-recommends \
   cage cog wlopm wlr-randr grim ddcutil i2c-tools network-manager avahi-daemon \
   fonts-dejavu-core fonts-noto-color-emoji fonts-ibm-plex \
-  unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client
+  unattended-upgrades apt-listchanges ufw fail2ban curl ca-certificates openssh-client python3-venv
 # not needed on a frame
 systemctl disable --now triggerhappy.service 2>/dev/null || true
 
@@ -71,6 +71,13 @@ install -m644 files/frame-update.service files/frame-update.timer /etc/systemd/s
 # SSH on/off from the settings (the app only asks; this root helper does it)
 install -m755 files/frame-access.sh /usr/local/sbin/frame-access
 install -m644 files/frame-access.service files/frame-access.path /etc/systemd/system/
+
+say "YouTube sponsor skipper (iSponsorBlockTV, started from the settings)"
+id sponsorblock &>/dev/null || useradd -r -M -s /usr/sbin/nologin -G frame -c "iSponsorBlockTV" sponsorblock
+install -d -m770 -o frame -g frame /data/sponsorblock
+[ -d /opt/isponsorblocktv ] || python3 -m venv /opt/isponsorblocktv
+/opt/isponsorblocktv/bin/pip install --quiet --upgrade pip isponsorblocktv || echo "!! iSponsorBlockTV could not be installed (no network?): the YouTube settings stay unavailable"
+install -m644 files/frame-sponsorblock.service /etc/systemd/system/frame-sponsorblock.service
 
 say "Factory reset helper"
 install -m755 files/frame-reset.sh /usr/local/sbin/frame-reset

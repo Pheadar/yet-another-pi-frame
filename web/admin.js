@@ -58,15 +58,18 @@ function applyLang(l) {
 function applyTheme(t) { document.documentElement.dataset.theme = t || 'auto'; }
 
 // ---------- tabs ----------
-const TABS = ['photos', 'show', 'overlays', 'clock', 'weather', 'calendar', 'flights', 'schedule', 'network', 'system'];
+// the nav groups the tabs under small headings; TABS stays flat so #hash links keep working
+const TAB_GROUPS = [['tabg.slideshow', ['photos', 'show', 'overlays', 'clock', 'schedule']], ['tabg.pages', ['weather', 'calendar', 'flights', 'radar']],
+  ['tabg.extras', ['youtube']], ['tabg.frame', ['network', 'system']]];
+const TABS = TAB_GROUPS.flatMap(g => g[1]);
 let tab = 'photos';
 // a tab changes the address (#weather…), so the browser's back button returns to the previous one.
 // On a phone the list folds into one button showing the open tab.
 function renderTabs() {
   const menu = el('button', { type: 'button', className: 'menu', onclick: () => $('#tabs').classList.toggle('open') }, el('span', { className: 'grow', textContent: tr('tab.' + tab) }));
-  $('#tabs').replaceChildren(menu, ...TABS.map((id, i) => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
+  $('#tabs').replaceChildren(menu, ...TAB_GROUPS.flatMap(([g, ids]) => [el('div', { className: 'grp', textContent: tr(g) }), ...ids.map(id => el('button', { onclick: () => { $('#tabs').classList.remove('open'); if (id !== tab) location.hash = id; },
     className: id === tab ? 'on' : '', dataset: { t: id } },
-    el('span', { className: 'n mono', textContent: String(i + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) }))));
+    el('span', { className: 'n mono', textContent: String(TABS.indexOf(id) + 1).padStart(2, '0') }), el('span', { textContent: tr('tab.' + id) })))]));
 }
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (cfg && TABS.includes(h) && h !== tab) openTab(h); });
 function openTab(id) {
@@ -75,7 +78,7 @@ function openTab(id) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === id));
   const m = $('#tabs .menu span'); if (m) m.textContent = tr('tab.' + id);
   history.replaceState(null, '', location.pathname + location.search + '#' + id);
-  ({ photos: loadPhotos, network: loadNetwork, system: loadSystem })[id]?.()?.catch?.(() => {});
+  ({ photos: loadPhotos, network: loadNetwork, system: loadSystem, youtube: loadYoutube })[id]?.()?.catch?.(() => {});
   scrollTo({ top: 0 });
 }
 
@@ -113,6 +116,20 @@ function durBox(v, set) {
   };
   draw();
   return box;
+}
+// YouTube: the TV skipper (iSponsorBlockTV) runs only on the Pi where it is installed
+const SPONSOR_CATS = ['sponsor', 'selfpromo', 'intro', 'outro', 'music_offtopic', 'interaction', 'exclusive_access', 'preview', 'filler', 'hook'];
+let ytState = null; // {available, running, devices} from the frame
+const ytOk = () => !!ytState?.available;
+async function loadYoutube() {
+  ytState = await api('/api/sponsor').catch(() => ({ available: false }));
+  renderForms();
+}
+// pairing or removing a TV is stored by the frame itself: take the new list over
+async function ytRefresh() {
+  const c = await api('/api/config').catch(() => null);
+  if (c) cfg.sponsor.devices = c.sponsor.devices;
+  await loadYoutube();
 }
 const named = m => v => tr(m[v]);
 // preset choices ('preset'): v values, fmt label, and the range and unit of "Other…"
@@ -185,12 +202,25 @@ const FORMS = {
     ['flights.api_key', 'f.flightKey', 'flightkey', null, 'h.flightKey'],
     ['flights.list', 'f.flightList', 'flights', null, 'h.flights'],
     ['#demo', 'f.flightDemo', 'flightdemo', null, 'h.flightDemo'],
-    ['#', 'sec.radar'],
+  ],
+  formRadar: [
     ['radar.radius_km', 'f.radarRange', 'preset', { v: [25, 50, 100, 150, 250], fmt: n => n + ' km', min: 10, max: 250, unit: 'km' }, 'h.radar'],
     ['radar.place', 'f.radarPlace', 'radarplace'],
     ['radar.theme', 'f.radarTheme', 'select', [['phosphor', 'o.thPhosphor'], ['amber', 'o.thAmber'], ['atc', 'o.thAtc'], ['tactical', 'o.thTactical'], ['night', 'o.thNight']]],
     ['radar.night_auto', 'f.radarNight', 'bool', null, 'h.radarNight'],
     ['radar.units', 'f.radarUnits', 'select', [['aviation', 'o.aviation'], ['metric', 'o.metricUnits']]],
+  ],
+  formYoutube: [
+    ['#status', 'yt.status', 'ytstatus'],
+    ['sponsor.enabled', 'f.ytOn', 'bool', null, 'h.ytOn', ytOk],
+    ['#devices', 'yt.devices', 'ytdevices', null, null, ytOk],
+    ['#add', 'yt.add', 'ytadd', null, 'yt.howto', ytOk],
+    ['sponsor.categories', 'yt.cats', 'cats', null, 'h.ytCats', ytOk],
+    ['sponsor.mute_ads', 'f.ytMute', 'bool', null, null, ytOk],
+    ['sponsor.skip_ads', 'f.ytSkipAds', 'bool', null, null, ytOk],
+    ['sponsor.auto_play', 'f.ytAuto', 'bool', null, null, ytOk],
+    ['#adv'],
+    ['#offset', 'yt.offset', 'ytoffset', null, 'h.ytOffset', () => ytOk() && cfg.sponsor.devices.length > 0],
   ],
   formSchedule: [
     ['schedule.night_enabled', 'f.night', 'bool'],
@@ -263,6 +293,7 @@ function control([path, , type, opt]) {
     if (target) save(); // another screen's look: not this page's
     else if (path === 'system.language' || path === 'name') save(() => applyLang(cfg.system.language));
     else if (path === 'system.theme') { applyTheme(x); save(); }
+    else if (path === 'sponsor.enabled') save(() => setTimeout(loadYoutube, 1500));
     else save();
     if ((type === 'bool' || type === 'select') && path !== 'system.language') renderForms(); // fields that depend on it appear or go
   };
@@ -310,8 +341,8 @@ function control([path, , type, opt]) {
       draw();
       return d;
     }
-    case 'albums': case 'days': {
-      const items = type === 'days' ? T.daysShort.map((d, i) => [i, cap(d)]) : albums.map(a => [a.name, `${a.name} (${a.count})`]);
+    case 'albums': case 'days': case 'cats': {
+      const items = type === 'days' ? T.daysShort.map((d, i) => [i, cap(d)]) : type === 'cats' ? SPONSOR_CATS.map(k => [k, tr('cat.' + k)]) : albums.map(a => [a.name, `${a.name} (${a.count})`]);
       const d = el('div', { className: 'chips' });
       if (!items.length) d.append(el('span', { className: 'small', textContent: tr('noAlbums') }));
       items.forEach(([k, l]) => d.append(el('label', { className: 'chip' }, el('input', { type: 'checkbox', checked: v.includes(k),
@@ -358,6 +389,29 @@ function control([path, , type, opt]) {
     }
     case 'flightdemo': return el('button', { type: 'button', className: 'ghost', textContent: tr('fl.preview'),
       onclick: () => api('/api/screen/flight-demo', {}).then(() => toast(tr('fl.previewOn'))).catch(e => toast(e.message)) });
+    case 'ytstatus': {
+      if (!ytState) return el('span', { className: 'small', textContent: '…' });
+      return el('span', { className: 'small mono', textContent: tr(!ytState.available ? 'yt.na' : ytState.running ? 'yt.running' : 'yt.stopped') });
+    }
+    case 'ytdevices': {
+      const devs = o.sponsor.devices;
+      if (!devs.length) return el('p', { className: 'small', textContent: tr('yt.none') });
+      return el('div', { className: 'pts' }, ...devs.map(d => el('div', { className: 'row' }, el('span', { className: 'grow', textContent: d.name }),
+        el('button', { type: 'button', className: 'ghost', textContent: tr('remove'),
+          onclick: () => api('/api/sponsor/device/' + encodeURIComponent(d.screen_id), undefined, 'DELETE').then(ytRefresh).catch(e => toast(e.message)) }))));
+    }
+    case 'ytadd': { // the TV shows a 12-digit code under YouTube > Settings > Link with TV code
+      const inp = el('input', { inputMode: 'numeric', autocomplete: 'off', maxLength: 17, placeholder: '000 000 000 000', className: 'grow mono' });
+      const go = el('button', { type: 'button', textContent: tr('yt.pair'), onclick: async () => {
+        if (inp.value.replace(/[\s-]/g, '').length !== 12) return toast(errText('badcode'));
+        go.disabled = true;
+        try { await api('/api/sponsor/pair', { code: inp.value }); toast(tr('yt.paired')); await ytRefresh(); }
+        catch (e) { toast(e.message); go.disabled = false; }
+      } });
+      return el('div', { className: 'row ytadd' }, inp, go);
+    }
+    case 'ytoffset': return el('div', { className: 'pts' }, ...o.sponsor.devices.map(d => el('div', { className: 'row' },
+      el('span', { className: 'grow', textContent: d.name }), numBox(d.offset || 0, 0, 5000, 'ms', x => { d.offset = x; save(); }))));
     case 'radarplace': {
       const r = o.radar, d = el('div', { className: 'place' });
       const cur = el('p', { className: 'small', textContent: r.place || (r.lat || r.lon ? r.lat.toFixed(2) + ', ' + r.lon.toFixed(2) : tr('f.radarSame')) });
@@ -546,7 +600,7 @@ function renderForms() {
         box.append(d); into = d; continue;
       }
       if (f[5] && !f[5]()) continue; // shown only with another setting
-      const row = el('div', { className: 'field' }, el('label', { textContent: tr(f[1]) }), el('div', {}, control(f)));
+      const row = el('div', { className: ['ytdevices', 'ytadd', 'ytoffset', 'cats'].includes(f[2]) ? 'field stack' : 'field' }, el('label', { textContent: tr(f[1]) }), el('div', {}, control(f)));
       if (f[4]) row.append(el('div', { className: 'hint', textContent: tr(f[4]) }));
       const near = /^(clock|weather|calendar)\.position$/.test(f[0]) ? sharing(f[0]) : [];
       if (near.length) row.append(el('div', { className: 'hint warn', textContent: tr('h.shared', { w: near.join(', ') }) }));
