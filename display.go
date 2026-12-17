@@ -33,10 +33,11 @@ type Display struct {
 	wakeUntil time.Time
 	manualOff bool
 	dark      bool // it is night (see darkNow): the radar's night theme
+	pi        bool // the monitor is the frame's own (DDC/CI, HDMI power); elsewhere the screen page dims and blanks itself
 }
 
 func newDisplay(cfg *ConfigStore, hub *Hub) *Display {
-	return &Display{cfg: cfg, hub: hub, on: true, signal: true, level: -1, soft: 100} // level -1: the first tick sets the monitor's brightness
+	return &Display{cfg: cfg, hub: hub, on: true, signal: true, level: -1, soft: 100, pi: onPi()} // level -1: the first tick sets the monitor's brightness
 }
 
 func parseHM(s string) int {
@@ -166,14 +167,14 @@ func (d *Display) Tick() {
 	}
 	wantOn := !(nightNow(c, now) || d.manualOff) || now.Before(d.wakeUntil)
 	level := levelNow(c, now)
-	if !d.ddcTried && c.Schedule.Method != "software" {
+	if !d.ddcTried && c.Schedule.Method != "software" && d.pi {
 		d.ddcTried = true
 		d.ddc = exec.Command("ddcutil", "getvcp", "10").Run() == nil
 		log.Printf("display: DDC/CI brightness available=%v", d.ddc)
 	}
 	useHW := d.ddc && c.Schedule.Method != "software"
-	sleep := useHW && !d.noSleep // off = the monitor's own off, picture kept
-	signal := wantOn || sleep
+	sleep := useHW && !d.noSleep       // off = the monitor's own off, picture kept
+	signal := wantOn || sleep || !d.pi // off the Pi the black page is the "off"
 	hw := d.level
 	if wantOn {
 		hw = level
@@ -372,6 +373,12 @@ func fixModes() {
 
 func (d *Display) Run() {
 	time.Sleep(5 * time.Second) // the compositor is up
+	if !d.pi {
+		for {
+			d.Tick() // the schedule; no monitor to watch
+			time.Sleep(21 * time.Second)
+		}
+	}
 	if list, err := wlCmd("wlr-randr").Output(); err == nil {
 		for name := range outputModes(string(list)) {
 			rememberMode(name)
