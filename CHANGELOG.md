@@ -28,7 +28,9 @@ Each release's section is also its notes on GitHub (`deploy/release.sh` copies i
 ### Wi-Fi
 - A working connection always counts as online, and the frame waits a little before opening its setup hotspot.
 - If the home Wi-Fi drops, the frame tries it again every few minutes; you can also choose to stay offline. Pages that need the internet are greyed out, and a corner button reconnects.
-- The setup hotspot gives clearer hints for opening its page on a phone, and the frame can join with WPS.
+- The setup hotspot opens sooner (under a minute and a half offline) and gives clearer hints for opening its page on a phone; phones' HTTPS checks are refused at once so they look for the setup page.
+- The setup screen closes with ✕, and goes away by itself as soon as the frame is back online.
+- Wi-Fi status and the settings' online/offline state answer at once (they waited up to 10 s before).
 
 ### Updates
 - The screen reloads when the web files change, not only when the version number does.
