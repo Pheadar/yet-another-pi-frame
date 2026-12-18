@@ -58,6 +58,7 @@ func main() {
 	httpsAddr := flag.String("https", "", "also serve HTTPS (self-signed, TLS 1.3, post-quantum key exchange) on this address, e.g. :8443")
 	open := flag.Bool("open", false, "open the screen in the default browser (desktops)")
 	setPw := flag.Bool("set-password", false, "read a new web UI password from stdin and exit")
+	setFeat := flag.String("set-features", "", "switch screen extras on or off and exit, e.g. radar=0,flights=0,weather=1")
 	showVer := flag.Bool("version", false, "print the version and exit")
 	verify := flag.String("verify-release", "", "check FILE against FILE.mldsa with the built-in release key and exit")
 	relKey := flag.String("release-key", "", "maintainers: make a new ML-DSA release key at this path and print the public key")
@@ -106,6 +107,17 @@ func main() {
 		fmt.Println("password set")
 		return
 	}
+	if *setFeat != "" {
+		f := cfg.Get().Features
+		if err := setFeatures(&f, *setFeat); err != nil {
+			log.Fatal(err)
+		}
+		if err := cfg.Update(func(c *Config) { c.Features = f }); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("features set")
+		return
+	}
 	lib, err := openLibrary(*data)
 	if err != nil {
 		log.Fatalf("photos: %v", err)
@@ -113,7 +125,7 @@ func main() {
 	hub := newHub()
 	a := &App{cfg: cfg, lib: lib, auth: newAuth(cfg), hub: hub, data: *data, started: time.Now()}
 	a.disp = newDisplay(cfg, hub)
-	a.wifi = &WiFi{hub: hub, cfg: cfg}
+	a.wifi = &WiFi{hub: hub, cfg: cfg, noHotspot: !installed.WiFiSetup}
 	// just booted (power came back)? greet whoever is in front of the screen
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
 		var up float64
@@ -123,7 +135,9 @@ func main() {
 	a.flights = newTracker(cfg, hub)
 	a.radar = newRadar(cfg, *data)
 	a.sponsor = newSponsor(cfg, hub)
-	go a.sponsor.Sync(cfg.Get().Sponsor)
+	if installed.YouTube {
+		go a.sponsor.Sync(cfg.Get().Sponsor)
+	}
 	pruneTiles(*data)
 	go a.disp.Run()
 	go a.flights.Run()
@@ -380,8 +394,20 @@ func (a *App) routes() http.Handler {
 		}
 		writeJSON(w, p)
 	}))
+	// a screen extra switched off: its endpoints answer 404 and start nothing
+	feature := func(on func(Features) bool, h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !on(a.cfg.Get().Features) {
+				http.Error(w, "off", 404)
+				return
+			}
+			h(w, r)
+		}
+	}
+	radarOn := func(f Features) bool { return f.Radar }
+	weatherOn := func(f Features) bool { return f.Weather }
 	// all places (main first) for the weather page; one forecast each
-	m.HandleFunc("GET /api/weather/forecast", req(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /api/weather/forecast", req(feature(weatherOn, func(w http.ResponseWriter, r *http.Request) {
 		c := a.cfg.Get().ForScreen(a.auth.pairedScreen(r))
 		if c.Weather.Place == "" && c.Weather.Lat == 0 && c.Weather.Lon == 0 {
 			http.Error(w, "no_place", 404)
@@ -406,7 +432,7 @@ func (a *App) routes() http.Handler {
 			return
 		}
 		writeJSON(w, list)
-	}))
+	})))
 	// an independent screen keeps its own night schedule: its state, from its settings (it wakes and sleeps itself)
 	m.HandleFunc("GET /api/screen/display", req(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.screenDisplay(a.auth.pairedScreen(r)))
@@ -433,30 +459,30 @@ func (a *App) routes() http.Handler {
 		}
 		w.WriteHeader(204)
 	}))
-	m.HandleFunc("GET /api/flights", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.flights.Status()) }))
-	m.HandleFunc("GET /api/radar/terrain", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.terrain()) }))
-	m.HandleFunc("GET /api/radar/info", req(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /api/flights", req(feature(func(f Features) bool { return f.Flights }, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.flights.Status()) })))
+	m.HandleFunc("GET /api/radar/terrain", req(feature(radarOn, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.terrain()) })))
+	m.HandleFunc("GET /api/radar/info", req(feature(radarOn, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.radar.Info(r.URL.Query().Get("hex"), r.URL.Query().Get("cs")))
-	}))
-	m.HandleFunc("GET /api/radar/airport", req(func(w http.ResponseWriter, r *http.Request) {
+	})))
+	m.HandleFunc("GET /api/radar/airport", req(feature(radarOn, func(w http.ResponseWriter, r *http.Request) {
 		o, ok := a.radar.AirportInfo(r.URL.Query().Get("icao"))
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		writeJSON(w, o)
-	}))
-	m.HandleFunc("GET /api/radar/silhouette", req(a.radar.sil.serve))
-	m.HandleFunc("GET /api/radar", req(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.Status()) }))
+	})))
+	m.HandleFunc("GET /api/radar/silhouette", req(feature(radarOn, a.radar.sil.serve)))
+	m.HandleFunc("GET /api/radar", req(feature(radarOn, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.radar.Status()) })))
 	m.HandleFunc("GET /tiles/{style}/{z}/{x}/{y}", req(a.tile))
-	m.HandleFunc("GET /api/weather", req(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /api/weather", req(feature(weatherOn, func(w http.ResponseWriter, r *http.Request) {
 		wt, err := a.weather.Get(a.cfg.Get().ForScreen(a.auth.pairedScreen(r)))
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
 		}
 		writeJSON(w, wt)
-	}))
+	})))
 
 	// wi-fi: logged in, or a phone on the setup hotspot
 	wifiAuth := func(h http.HandlerFunc) http.HandlerFunc {
@@ -643,6 +669,7 @@ func (a *App) applyConfig(nc Config) error {
 	old := a.cfg.Get()
 	nc.System.PasswordHash = old.System.PasswordHash
 	nc.State, nc.Screens = old.State, old.Screens // screens change only through /api/screens
+	nc.Installed = nil                            // not a setting: what setup.sh installed
 	nc.Slideshow.IntervalSec = max(3, nc.Slideshow.IntervalSec)
 	if nc.Slideshow.Albums == nil {
 		nc.Slideshow.Albums = []string{}

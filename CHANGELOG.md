@@ -2,6 +2,15 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## Unreleased
+
+### Install only what you want
+- The installer asks which extras to add, or takes `--only-slideshow`, `--features …` or `--without …`. Remote access (Tailscale), the YouTube sponsor skipper and the Wi-Fi setup hotspot are installed only when chosen; left out, they install nothing and run nothing.
+- `sudo frame-features` changes the choice later; updates keep it. Frames installed before keep everything.
+- Weather, flights and radar can be switched off in Settings › System › Extras: they leave the screen, the menu and the settings, and do no background work.
+- `deploy/measure.sh` shows the memory, CPU and wake-ups each service uses while the frame is idle.
+- Your own additions can go in `/etc/frame/local.sh`, run after every install and update.
+
 ## v1.3.2
 
 - Windows, macOS, Linux and Docker: Wi-Fi, SSH, Tailscale, time zone and power are left to the computer, and weather, flights and the radar no longer show as offline.

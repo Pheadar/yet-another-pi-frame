@@ -183,6 +183,10 @@ func (t *Tracker) Poke() {
 
 func (t *Tracker) Run() {
 	for {
+		if !t.cfg.Get().Features.Flights { // switched off: sleep until the settings change
+			<-t.poke
+			continue
+		}
 		busy := t.check()
 		wait := 5 * time.Minute
 		if busy {

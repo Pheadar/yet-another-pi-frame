@@ -43,6 +43,7 @@ type WiFi struct {
 	lastError string
 	busy      bool
 	stayOff   bool // the user chose to stay offline: no hotspot, no reconnect attempts until Reconnect
+	noHotspot bool // the setup hotspot was not installed (frame-features): offline stays offline
 }
 
 // wifiManaged: the frame runs the Wi-Fi only on the Pi. On a PC the network is its owner's:
@@ -167,11 +168,11 @@ func (w *WiFi) Scan() []Network {
 func (w *WiFi) Status() map[string]any {
 	if !wifiManaged() {
 		return map[string]any{"managed": false, "online": true, "hotspot": false, "ssid": "", "error": "", "busy": false,
-			"stay_offline": false, "wps": false, "saved": []string{}}
+			"stay_offline": false, "wps": false, "saved": []string{}, "setup": false}
 	}
 	// the lock covers only the fields: nmcli calls must never hold up the captive portal
 	w.mu.Lock()
-	st := map[string]any{"managed": true, "hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "stay_offline": w.stayOff}
+	st := map[string]any{"managed": true, "hotspot": w.hotspot, "ssid": "", "error": w.lastError, "busy": w.busy, "stay_offline": w.stayOff, "setup": !w.noHotspot}
 	hotspot, hsSSID, hsPass := w.hotspot, w.hsSSID, w.hsPass
 	w.mu.Unlock()
 	st["online"], st["wps"] = online(), wpsAvailable()
@@ -226,6 +227,9 @@ func (w *WiFi) HotspotActive() bool {
 }
 
 func (w *WiFi) startHotspot() error {
+	if w.noHotspot {
+		return errors.New("setup hotspot not installed")
+	}
 	w.Scan()
 	pass, ssid := randomPass(), w.cfg.Get().DisplayName()
 	_, err := nmcli("device", "wifi", "hotspot", "ifname", wifiIface, "con-name", hotspotCon, "ssid", ssid, "password", pass)
@@ -356,6 +360,7 @@ const (
 // wifiSnap is what the Watch loop knows at one check.
 type wifiSnap struct {
 	hotspot, busy, stayOff, online bool
+	noHotspot                      bool          // the setup hotspot is not installed
 	offlineFor                     time.Duration // continuous time offline, 0 when online
 }
 
@@ -375,7 +380,7 @@ func decideWifi(s wifiSnap) wifiAct {
 		return actNone
 	case s.online:
 		return actOnline
-	case s.offlineFor >= offlineGrace:
+	case s.offlineFor >= offlineGrace && !s.noHotspot:
 		return actStartHotspot
 	}
 	return actNone
@@ -401,7 +406,7 @@ func (w *WiFi) Watch() {
 	wasOnline := true
 	for {
 		w.mu.Lock()
-		snap := wifiSnap{hotspot: w.hotspot, busy: w.busy, stayOff: w.stayOff}
+		snap := wifiSnap{hotspot: w.hotspot, busy: w.busy, stayOff: w.stayOff, noHotspot: w.noHotspot}
 		w.mu.Unlock()
 		wait := onlineEvery
 		if snap.hotspot && !snap.busy && !hotspotUp() { // taken down outside the app (or failed): forget it

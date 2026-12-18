@@ -64,7 +64,10 @@ const TAB_GROUPS = [['tabg.slideshow', ['photos', 'show', 'clock', 'schedule', '
 // "Advanced settings" (remembered per phone/screen): off, each page stops at its '#adv' mark and these tabs are hidden
 const ADV_TABS = ['overlays'];
 let advOn = localStorage.getItem('frame.adv') === '1';
-const tabShown = id => advOn || !ADV_TABS.includes(id);
+// extras switched off in System → Features, or not installed on this frame (frame-features): their tabs, menu buttons and swipes go
+const featOff = id => !!cfg && ((id === 'radar' && cfg.features?.radar === false) || ((id === 'flights' || id === 'flight') && cfg.features?.flights === false) ||
+  (id === 'weather' && cfg.features?.weather === false) || (id === 'youtube' && cfg.installed?.youtube === false));
+const tabShown = id => (advOn || !ADV_TABS.includes(id)) && !featOff(id);
 const TABS = TAB_GROUPS.flatMap(g => g[1]);
 let tab = 'photos';
 // a tab changes the address (#weather…), so the browser's back button returns to the previous one.
@@ -81,7 +84,7 @@ function applyAdv() {
   document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
   renderTabs(); renderForms(); openTab(tabShown(tab) ? tab : 'clock');
 }
-addEventListener('hashchange', () => { const h = location.hash.slice(1); if (cfg && TABS.includes(h) && h !== tab) openTab(h); });
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (cfg && TABS.includes(h) && tabShown(h) && h !== tab) openTab(h); });
 function openTab(id) {
   tab = id;
   document.querySelectorAll('[data-tab]').forEach(s => s.hidden = s.dataset.tab !== id);
@@ -256,6 +259,10 @@ const FORMS = {
     ['system.language', 'f.language', 'select', LANGS.map(l => [l, '=' + LANG_NAMES[l]])],
     ['name', 'f.name', 'text', () => tr('defaultName'), 'h.name'],
     ['greeting', 'f.greeting', 'text', () => tr('hello'), 'h.greeting'],
+    ['#', 'sec.features'],
+    ['features.weather', 'tab.weather', 'bool'],
+    ['features.flights', 'tab.flights', 'bool'],
+    ['features.radar', 'tab.radar', 'bool', null, 'h.features'],
     ['#adv'],
     ['system.theme', 'f.theme', 'select', [['auto', 'o.themeAuto'], ['light', 'o.light'], ['dark', 'o.dark']], 'h.theme'],
     ['greet_on_boot', 'f.greetOnBoot', 'bool', null, 'h.greetOnBoot'],
@@ -275,7 +282,7 @@ const setP = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce(
 // A screen's look is shown with the same paths as the frame's settings (language and theme under system)
 let target = '', look = null;
 const PER_SCREEN = ['formShow', 'formOverlays', 'formClock', 'formWeather', 'formSchedule', 'formSystem'];
-const NOT_PER_SCREEN = new Set(['name', '#tz', 'greeting', 'greet_on_boot', 'schedule.method']);
+const NOT_PER_SCREEN = new Set(['name', '#tz', 'greeting', 'greet_on_boot', 'schedule.method', 'sec.features', 'features.weather', 'features.flights', 'features.radar']);
 const indepScreens = () => (cfg.screens || []).filter(s => s.independent && s.look);
 function setTarget(id) {
   const sc = indepScreens().find(s => s.id === id), L = sc?.look;
@@ -312,6 +319,7 @@ function control([path, , type, opt]) {
     else if (path === 'system.theme') { applyTheme(x); save(); }
     else if (path === 'sponsor.enabled') save(() => setTimeout(loadYoutube, 1500));
     else save();
+    if (path.startsWith('features.')) renderTabs();
     if ((type === 'bool' || type === 'select') && path !== 'system.language') renderForms(); // fields that depend on it appear or go
   };
   if (typeof opt === 'function') opt = opt();
@@ -333,7 +341,7 @@ function control([path, , type, opt]) {
     case 'range': return rangeInput(v, opt[0], opt[1], opt[2], x => Math.round(x * 100) + '%', set);
     case 'select': {
       const s = el('select', { onchange: e => set(typeof opt[0][0] === 'boolean' ? e.target.value === 'true' : e.target.value) });
-      opt.forEach(([k, l]) => s.append(el('option', { value: String(k), textContent: label(l), selected: k === v })));
+      opt.filter(([k]) => !(path.startsWith('slideshow.swipe_') && featOff(k))).forEach(([k, l]) => s.append(el('option', { value: String(k), textContent: label(l), selected: k === v })));
       return s;
     }
     case 'systz': {
@@ -346,8 +354,9 @@ function control([path, , type, opt]) {
       const d = el('div', { className: 'pts' });
       const draw = () => {
         const on = Array.isArray(getP(o, path)) ? getP(o, path) : ['pause', 'hide', 'off', 'settings', 'weather', 'calendar', 'flight'];
-        const rows = [...on.filter(x => ALL.includes(x)), ...ALL.filter(x => !on.includes(x))];
-        const put = (order, ticked) => { set(order.filter(x => ticked.has(x))); };
+        const rows = [...on.filter(x => ALL.includes(x)), ...ALL.filter(x => !on.includes(x))].filter(x => !featOff(x));
+        const hid = on.filter(x => featOff(x)); // switched-off extras keep their place for when they come back
+        const put = (order, ticked) => { set([...order.filter(x => ticked.has(x)), ...hid]); };
         const tick = new Set(on);
         d.replaceChildren(...rows.map((id, i) => el('div', { className: 'row' },
           el('input', { type: 'checkbox', className: 'sw', checked: tick.has(id), onchange: e => { e.target.checked ? tick.add(id) : tick.delete(id); put(rows, tick); } }),
@@ -526,7 +535,7 @@ function openEvents() {
     el('button', { type: 'button', innerHTML: ic('plus'), onclick: () => edit(null) }, el('span', { textContent: tr('s.addEvent') }))), list);
   document.body.append(page);
   draw();
-  api('/api/flights').then(x => { fl = x || []; draw(); }).catch(() => {});
+  if (!featOff('flights')) api('/api/flights').then(x => { fl = x || []; draw(); }).catch(() => {});
 }
 // flights to follow: one line each (day, number, route and who, what the frame knows); tap one to change it
 function flightList(o, path) {
@@ -580,7 +589,7 @@ function flightList(o, path) {
     d.replaceChildren(...(rows.length ? rows : [el('p', { className: 'none', textContent: tr('fl.none') })]),
       el('div', { className: 'row' }, el('button', { type: 'button', className: 'ghost', innerHTML: ic('plus'), onclick: () => edit(null) }, el('span', { textContent: tr('fl.new') }))));
   };
-  const load = () => api('/api/flights').then(x => { st = x || []; draw(); }).catch(() => {});
+  const load = () => featOff('flights') ? Promise.resolve() : api('/api/flights').then(x => { st = x || []; draw(); }).catch(() => {});
   draw(); load();
   return d;
 }
@@ -611,7 +620,7 @@ function renderForms() {
     if (target && !per) { box.append(el('p', { className: 'small', textContent: tr('for.frameOnly') })); continue; }
     const into = box;
     for (const f of fields) {
-      if (target && NOT_PER_SCREEN.has(f[0])) continue;
+      if (target && (NOT_PER_SCREEN.has(f[0]) || NOT_PER_SCREEN.has(f[1]))) continue;
       if (f[0] === '#') { into.append(el('h2', { textContent: tr(f[1]), dataset: { sec: f[1] } })); continue; }
       if (f[0] === '#adv') { // the rest shows only with "Advanced settings" on
         if (!advOn) break;
@@ -801,6 +810,7 @@ function tsView(box, ts) {
     try { await api('/api/access/tailscale/' + action, {}); } catch (err) { toast(err.message); }
     const a = await loadAccess(); tsView(box, a?.tailscale);
   } });
+  if (cfg?.installed?.remote === false) return box.replaceChildren(el('span', { className: 'small', textContent: tr('ts.notChosen') }));
   if (!ts || st === 'missing' || st === 'error') return box.replaceChildren(el('span', { className: 'small', textContent: tr('ts.missing') }));
   if (st === 'Running') return box.replaceChildren(el('div', { className: 'grow' }, el('b', { textContent: '✓ ' + tr('ts.on') }),
     el('div', { className: 'small mono', textContent: [ts.name, ...(ts.ips || []).slice(0, 1)].filter(Boolean).join(' · ') })), btn('ts.disconnect', 'disconnect', 'ghost'));

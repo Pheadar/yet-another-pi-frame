@@ -195,6 +195,8 @@ type Config struct {
 	Flights   FlightsConf   `json:"flights"`
 	Radar     RadarConf     `json:"radar"`
 	Sponsor   SponsorConf   `json:"sponsor"` // skip sponsors on TVs linked to YouTube (iSponsorBlockTV)
+	Features  Features      `json:"features"`
+	Installed *Installed    `json:"installed,omitempty"` // only in what the pages get (Public), never stored
 	System    struct {
 		PasswordHash string `json:"password_hash"`
 		Language     string `json:"language"` // en, pt, ro
@@ -223,6 +225,7 @@ func defaultConfig() *Config {
 	s.Menu = []string{"pause", "hide", "off", "settings", "weather", "calendar", "flight"}
 	c.Radar.RadiusKm, c.Radar.Units, c.Radar.Theme, c.Radar.NightAuto = 50, "aviation", "phosphor", true
 	c.Sponsor = defaultSponsor()
+	c.Features = Features{Radar: true, Flights: true, Weather: true}
 	c.Overlays.Color, c.Overlays.Style, c.Overlays.Shift = "white", "shadow", true
 	c.Overlays.Swap, c.Overlays.SwapMin, c.Overlays.SwapMax = true, 30, 60
 	c.Clock.Overlay = Overlay{true, "bottom-left", 1, 0.9}
@@ -356,5 +359,7 @@ func (c Config) Public() Config {
 		ps[i] = s
 	}
 	c.Screens = ps
+	in := installed
+	c.Installed = &in
 	return c
 }
