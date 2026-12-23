@@ -151,6 +151,9 @@ func (d *Display) SetManualOff(off bool) {
 	d.mu.Lock()
 	d.manualOff = off
 	d.wakeUntil = time.Time{}
+	if c := d.cfg.Get(); !off && nightNow(c, time.Now()) {
+		d.wakeUntil = time.Now().Add(wakeFor(c)) // "Screen on" at night: on for a while
+	}
 	d.mu.Unlock()
 	d.Tick()
 }

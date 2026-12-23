@@ -2,6 +2,10 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## v1.3.4
+
+- "Screen on" now works during the night schedule.
+
 ## v1.3.3
 
 - Wi-Fi: networks whose name starts or ends with a space now connect.
