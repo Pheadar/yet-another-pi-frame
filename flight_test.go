@@ -136,3 +136,20 @@ func TestScheduleCodeshare(t *testing.T) {
 		t.Fatal("onRoute")
 	}
 }
+
+func TestFinished(t *testing.T) {
+	arr := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		status string
+		after  time.Duration
+		want   bool
+	}{{"landed", -time.Hour, false}, {"landed", time.Minute, true}, {"scheduled", time.Hour, false}, {"scheduled", 4 * time.Hour, true}} {
+		sc := &Schedule{Arr: arr.UnixMilli(), Status: c.status}
+		if got := finished(sc, arr.Add(c.after)); got != c.want {
+			t.Errorf("%s %v: finished = %v, want %v", c.status, c.after, got, c.want)
+		}
+	}
+	if finished(nil, arr) {
+		t.Error("no schedule: finished")
+	}
+}

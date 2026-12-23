@@ -327,7 +327,14 @@ func (t *Tracker) check() bool {
 			t.mu.Unlock()
 			continue
 		}
-		if route == nil {
+		// over by its own times, though never seen flying: the next day's flight has the same callsign
+		t.mu.Lock()
+		over := (s.State == "waiting" || s.State == "soon") && finished(s.Sched, now)
+		if over {
+			s.State, changed = "done", true
+		}
+		t.mu.Unlock()
+		if over || route == nil {
 			continue
 		}
 		busy = true
@@ -363,6 +370,15 @@ func (t *Tracker) check() bool {
 		t.hub.Broadcast("flight", t.Status())
 	}
 	return busy
+}
+
+// finished: the schedule's arrival is past, and it is reported landed or long overdue
+func finished(sc *Schedule, now time.Time) bool {
+	if sc == nil {
+		return false
+	}
+	arr := sc.arrival()
+	return !arr.IsZero() && now.After(arr) && (sc.Status == "landed" || now.Sub(arr) > 3*time.Hour)
 }
 
 // dropOld forgets flights that left more than 3 days ago
