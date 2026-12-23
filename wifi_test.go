@@ -23,3 +23,9 @@ func TestOnlineFrom(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimNewlinesKeepsSpaces(t *testing.T) {
+	if got := trimNewlines(" Home \r\n"); got != " Home " {
+		t.Errorf("trimNewlines = %q", got)
+	}
+}

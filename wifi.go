@@ -57,8 +57,11 @@ func nmcli(args ...string) (string, error) {
 		return "", errors.ErrUnsupported
 	}
 	out, err := exec.Command("nmcli", args...).CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	return trimNewlines(string(out)), err
 }
+
+// trimNewlines keeps spaces: a network name may start or end with one.
+func trimNewlines(s string) string { return strings.Trim(s, "\r\n") }
 
 // splitTerse splits nmcli -t output honouring "\:" escapes.
 func splitTerse(line string) []string {
@@ -299,7 +302,7 @@ func savedFor(ssid string) string {
 		if len(f) != 2 || f[1] != "802-11-wireless" || f[0] == hotspotCon {
 			continue
 		}
-		if s, err := nmcli("-t", "-g", "802-11-wireless.ssid", "connection", "show", f[0]); err == nil && s == ssid {
+		if s, err := nmcli("-t", "-e", "no", "-g", "802-11-wireless.ssid", "connection", "show", f[0]); err == nil && s == ssid {
 			return f[0]
 		}
 	}

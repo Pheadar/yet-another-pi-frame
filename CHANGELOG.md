@@ -2,6 +2,10 @@
 
 Each release's section is also its notes on GitHub (`deploy/release.sh` copies it).
 
+## v1.3.3
+
+- Wi-Fi: networks whose name starts or ends with a space now connect.
+
 ## v1.3.2
 
 - Windows, macOS, Linux and Docker: Wi-Fi, SSH, Tailscale, time zone and power are left to the computer, and weather, flights and the radar no longer show as offline.
