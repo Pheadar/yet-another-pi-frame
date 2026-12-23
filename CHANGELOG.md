@@ -7,7 +7,7 @@ Each release's section is also its notes on GitHub (`deploy/release.sh` copies i
 - Wi-Fi: networks whose name starts or ends with a space now connect.
 - Calendar: past events and flights are behind a "Past events" button.
 - Calendar: tap a flight to change or delete it.
-- Flights: a flight that has already arrived is no longer shown as waiting.
+- Flights: a flight that is over is no longer shown as waiting, or mistaken for the next day's flight with the same number.
 - Calendar: events can be changed and deleted when the screen is viewed from a phone or another device.
 
 ## v1.3.2

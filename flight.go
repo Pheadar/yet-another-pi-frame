@@ -327,9 +327,9 @@ func (t *Tracker) check() bool {
 			t.mu.Unlock()
 			continue
 		}
-		// over by its own times, though never seen flying: the next day's flight has the same callsign
+		// over though never seen flying: the next day's flight has the same number and callsign
 		t.mu.Lock()
-		over := (s.State == "waiting" || s.State == "soon") && finished(s.Sched, now)
+		over := (s.State == "later" || s.State == "waiting" || s.State == "soon") && (finished(s.Sched, now) || stale(s.Date, s.Sched, now))
 		if over {
 			s.State, changed = "done", true
 		}
@@ -379,6 +379,16 @@ func finished(sc *Schedule, now time.Time) bool {
 	}
 	arr := sc.arrival()
 	return !arr.IsZero() && now.After(arr) && (sc.Status == "landed" || now.Sub(arr) > 3*time.Hour)
+}
+
+// stale: with no arrival time to go by, a flight not seen leaving by 03:00 the next day is over;
+// a plane seen from then on is the next day's
+func stale(date string, sc *Schedule, now time.Time) bool {
+	if sc != nil && !sc.arrival().IsZero() {
+		return false
+	}
+	d, err := time.ParseInLocation("2006-01-02", date, now.Location())
+	return err == nil && !now.Before(d.Add(27*time.Hour))
 }
 
 // dropOld forgets flights that left more than 3 days ago

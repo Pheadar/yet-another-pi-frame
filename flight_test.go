@@ -153,3 +153,16 @@ func TestFinished(t *testing.T) {
 		t.Error("no schedule: finished")
 	}
 }
+
+func TestStale(t *testing.T) {
+	day := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	if stale("2026-01-02", nil, day.Add(26*time.Hour)) {
+		t.Error("late on its own night: stale")
+	}
+	if !stale("2026-01-02", nil, day.Add(36*time.Hour)) {
+		t.Error("next day with no schedule: not stale")
+	}
+	if stale("2026-01-02", &Schedule{Arr: day.Add(40 * time.Hour).UnixMilli()}, day.Add(36*time.Hour)) {
+		t.Error("still due to arrive: stale")
+	}
+}
