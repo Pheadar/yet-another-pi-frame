@@ -12,6 +12,8 @@ svg.evi { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; strok
 .cev .cm { min-width: 0; } .cev .cn { font-weight: 500; overflow-wrap: anywhere; } .cev .cn svg.evi { width: .95em; height: .95em; vertical-align: -.1em; color: var(--e-mut); }
 .cev .cu { font-size: .9em; white-space: nowrap; }
 .cev.ed { cursor: pointer; } .cev.ed:active { background: var(--e-card); }
+.cal-list .pastbtn { font: inherit; color: var(--e-mut); background: transparent; border: 1px solid var(--e-line); border-radius: .6em; min-height: 2.6em; padding: 0 1em; cursor: pointer; }
+.cal-list .pastbtn.on { color: var(--e-fg); border-color: var(--e-fg); }
 .cev.old { opacity: .55; } .cev.old .cd b { font-size: 1.3em; }
 .cal-list .none { color: var(--e-mut); padding: 1.9em 0; }
 

@@ -99,7 +99,7 @@ const EV = (() => {
     return r;
   }
   // the list: by month (a month stays together), flights read-only; with edit(ev), events are tapped to change them
-  function list(box, cfg, flights, { edit, guard } = {}) {
+  function list(box, cfg, flights, { edit, guard, redraw } = {}) {
     const ev = upcoming(cfg, flights, 400);
     let month = '', grp = box;
     box.replaceChildren();
@@ -114,8 +114,13 @@ const EV = (() => {
       grp.append(r);
     }
     const old = edit ? past(cfg, upcoming(cfg, flights, 36500)) : [];
-    if (old.length) {
-      group(tr('ev.past'));
+    if (!old.length) return;
+    // past one-off events stay out of the way until asked for
+    const more = button(`${tr('ev.past')} (${old.length})`, 'pastbtn' + (box.showPast ? ' on' : ''), null);
+    more.setAttribute('aria-expanded', !!box.showPast);
+    tap(more, () => { box.showPast = !box.showPast; redraw ? redraw() : list(box, cfg, flights, { edit, guard }); }, guard);
+    group(''); grp.replaceChildren(more);
+    if (box.showPast) {
       for (const e of old) {
         const t = new Date(e.date + 'T12:00');
         const r = row(String(t.getDate()), T.monthsShort[t.getMonth()] + ' ' + String(t.getFullYear()).slice(2), e.title, e.time, '', 'ed old');

@@ -427,14 +427,15 @@ function renderCal() {
   placeOverlay(el, c, mode === 'slideshow' && ev.length > 0);
   stackOverlays();
 }
-// events are added and changed here, on the frame's own screen (another screen opens the settings instead)
+// events are added and changed here, on the frame's own screen
 const tapOK = () => { if (Date.now() - lastTap < TAP_QUIET) return false; lastTap = Date.now(); return true; };
 const editEvent = e => EV.editor(e, { toast, top: true,
   save: change => EV.store(change).then(c => { cfg.calendar.events = c.calendar.events; drawCalendar(); }) });
 function drawCalendar() {
   const box = $('#calList');
   box.classList.remove('split');
-  EV.list(box, cfg, flights, remote ? {} : { edit: editEvent, guard: tapOK });
+  // another screen has no rights of its own: a tap there opens the events page in the settings
+  EV.list(box, cfg, flights, { edit: remote ? () => openSettings('#events') : editEvent, guard: tapOK, redraw: drawCalendar });
   // more than fits: columns can only grow sideways, so the months go into two (or one) columns that scroll down together
   if (box.scrollWidth > box.clientWidth + 2) {
     const secs = [...box.children], hs = secs.map(x => x.offsetHeight), half = hs.reduce((a, b) => a + b, 0) / 2;
@@ -447,7 +448,7 @@ function drawCalendar() {
   idleBack();
 }
 onTap($('#calBack'), () => input('slideshow'));
-onTap($('#calAdd'), () => remote ? openSettings('#calendar') : editEvent(null));
+onTap($('#calAdd'), () => remote ? openSettings('#events') : editEvent(null));
 
 // ---------- the settings open over the screen, which stays loaded underneath: Back is instant ----------
 function openSettings(hash = '', query = '') {

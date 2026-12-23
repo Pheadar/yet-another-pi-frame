@@ -1074,13 +1074,15 @@ async function start() {
   applyTheme(cfg.system.theme);
   $('#shell').hidden = false; $('#remote').hidden = onScreen;
   applyLang(cfg.system.language);
-  tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : location.hash === '#wifi' ? 'network' : 'photos';
+  tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : location.hash === '#wifi' ? 'network' : location.hash === '#events' ? 'calendar' : 'photos';
   if (!tabShown(tab)) tab = 'clock';
   document.querySelectorAll('[data-adv]').forEach(x => x.hidden = !advOn);
   renderTabs();
   await loadPhotos().catch(() => {});
   renderForms();
+  const events = location.hash === '#events'; // a tap on the calendar of another screen
   openTab(tab);
+  if (events) openEvents();
   const sec = new URLSearchParams(location.search).get('section'); // e.g. the radar button on the screen: open at that section
   if (sec) document.querySelector('[data-sec="sec.' + sec + '"]')?.scrollIntoView();
   const es = new EventSource('/api/events');

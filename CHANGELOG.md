@@ -5,6 +5,8 @@ Each release's section is also its notes on GitHub (`deploy/release.sh` copies i
 ## v1.3.3
 
 - Wi-Fi: networks whose name starts or ends with a space now connect.
+- Calendar: past events are behind a "Past events" button.
+- Calendar: events can be changed and deleted when the screen is viewed from a phone or another device.
 
 ## v1.3.2
 
