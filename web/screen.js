@@ -431,11 +431,13 @@ function renderCal() {
 const tapOK = () => { if (Date.now() - lastTap < TAP_QUIET) return false; lastTap = Date.now(); return true; };
 const editEvent = e => EV.editor(e, { toast, top: true,
   save: change => EV.store(change).then(c => { cfg.calendar.events = c.calendar.events; drawCalendar(); }) });
+const editFlight = f => EV.flightEditor(f, { toast, top: true,
+  save: change => EV.store(change, true).then(c => { cfg.flights.list = c.flights.list; drawCalendar(); }) });
 function drawCalendar() {
   const box = $('#calList');
   box.classList.remove('split');
   // another screen has no rights of its own: a tap there opens the events page in the settings
-  EV.list(box, cfg, flights, { edit: remote ? () => openSettings('#events') : editEvent, guard: tapOK, redraw: drawCalendar });
+  EV.list(box, cfg, flights, { edit: remote ? () => openSettings('#events') : editEvent, editFlight: remote ? () => openSettings('#events') : editFlight, guard: tapOK, redraw: drawCalendar });
   // more than fits: columns can only grow sideways, so the months go into two (or one) columns that scroll down together
   if (box.scrollWidth > box.clientWidth + 2) {
     const secs = [...box.children], hs = secs.map(x => x.offsetHeight), half = hs.reduce((a, b) => a + b, 0) / 2;

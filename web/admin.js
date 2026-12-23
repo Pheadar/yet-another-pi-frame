@@ -510,16 +510,19 @@ function timeInput(v, set) {
   f.el.className = 'tpick';
   return f.el;
 }
-const newId = () => Math.random().toString(36).slice(2, 14);
 // "Edit events": on the frame's own screen, the settings close and its calendar page opens, where events are
 // tapped to change them; anywhere else (a phone), the same page opens here
 function openEvents() {
   if (onScreen) return window !== parent ? parent.postMessage('frame-calendar', location.origin) : location.href = '/screen#calendar';
   let fl = [];
   const list = el('div', { className: 'cal-list' });
-  const draw = () => EV.list(list, cfg, fl, { edit });
+  const draw = () => EV.list(list, cfg, fl, { edit, editFlight });
   const store = async change => { clearTimeout(saveT); cfg.calendar.events = change(cfg.calendar.events || []); await api('/api/config', cfg); draw(); renderForms(); };
   const edit = e => EV.editor(e, { save: store, ask, toast });
+  const editFlight = f => EV.flightEditor(f, { ask, toast, save: async change => {
+    clearTimeout(saveT); cfg.flights.list = change(cfg.flights.list || []); await api('/api/config', cfg); draw(); renderForms();
+    setTimeout(() => api('/api/flights').then(x => { fl = x || []; draw(); }).catch(() => {}), 4000);
+  } });
   const page = el('div', { className: 'evpage' }, el('div', { className: 'top' },
     el('button', { type: 'button', className: 'ghost icon', innerHTML: ic('back'), title: tr('back'), onclick: () => { page.remove(); renderForms(); } }),
     el('h1', { textContent: tr('s.calendar') }),
@@ -542,29 +545,12 @@ function flightList(o, path) {
       tr('fl.' + s.state, { t: s.landed ? hm(s.landed) : '' })].filter(Boolean).join(' · ');
   };
   const route = f => { const s = st.find(x => x.id === f.id); return s?.from && s?.to ? `${s.from.iata || s.from.name} → ${s.to.iata || s.to.name}` : ''; };
-  const edit = f => {
-    const isNew = !f;
-    const n = el('input', { className: 'evt', value: f?.number || '', placeholder: tr('fl.number'), autocapitalize: 'characters', maxLength: 8 });
-    const who = el('input', { className: 'evt', value: f?.note || '', placeholder: tr('fl.note'), maxLength: 40 });
-    const date = EV.dateField(f?.date || '');
-    const sh = EV.sheet(tr(isNew ? 'fl.new' : 'fl.edit'), [n, el('div', { className: 'evl', textContent: tr('fl.day') }), date.el, who,
-      el('div', { className: 'evbtns' },
-        isNew ? '' : el('button', { type: 'button', className: 'ghost del', textContent: tr('ev.delete'), onclick: async () => {
-          if (!await ask(tr('fl.deleteConfirm', { n: f.number }), { danger: true, ok: tr('ev.delete') })) return;
-          v.splice(v.indexOf(f), 1); save(); draw(); sh.close();
-        } }),
-        el('span', { className: 'grow' }),
-        el('button', { type: 'button', className: 'ghost', textContent: tr('cancel'), onclick: () => sh.close() }),
-        el('button', { type: 'button', textContent: tr('ev.save'), onclick: () => {
-          const num = n.value.toUpperCase().replace(/\s/g, '');
-          if (!/^[A-Z0-9]{2,3}[0-9]{1,4}[A-Z]?$/.test(num)) { toast(tr('fl.need')); return n.focus(); }
-          const x = { id: f?.id || newId(), number: num, date: date.get(), note: who.value.trim() };
-          if (isNew) v.push(x); else Object.assign(f, x);
-          save(() => setTimeout(load, 4000)); // the frame looks the route up: show it once it has
-          draw(); sh.close();
-        } }))], { top: onScreen });
-    if (isNew && !onScreen) n.focus();
-  };
+  const edit = f => EV.flightEditor(f, { ask, toast, top: onScreen, save: async change => {
+    const next = change([...v]);
+    v.splice(0, v.length, ...next);
+    save(() => setTimeout(load, 4000)); // the frame looks the route up: show it once it has
+    draw();
+  } });
   const draw = () => {
     v.sort((a, b) => a.date.localeCompare(b.date));
     const rows = v.map(f => {

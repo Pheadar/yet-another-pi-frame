@@ -46,15 +46,17 @@ const EV = (() => {
       const [y, m, d] = f.date.split('-').map(Number), dep = depTime(st);
       const t = dep ? new Date(dep) : new Date(y, m - 1, d);
       if (t.getTime() + 2 * 86400e3 <= now.getTime()) continue;
-      out.push({ title: [f.note, f.number].filter(Boolean).join(' · '), t, allDay: !dep, flight: st || { state: 'later' },
+      out.push({ title: flightTitle(f), f, t, allDay: !dep, flight: st || { state: 'later' },
         hm: dep && known(st.sched.dep_off) ? airClock(dep, st.sched.dep_off) : '' }); // the ticket's time
     }
     return out.filter(e => e.t.getTime() < end).sort((a, b) => a.t - b.t);
   }
-  // one-off events already over, newest first (kept so they can be changed or deleted)
+  const flightTitle = f => [f.note, f.number].filter(Boolean).join(' · ');
+  // one-off events and flights already over, newest first (kept so they can be changed or deleted)
   function past(cfg, coming) {
-    const now = new Set(coming.map(e => e.ev));
-    return (cfg?.calendar?.events || []).filter(e => !e.yearly && !now.has(e)).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+    const shown = new Set(coming.map(e => e.ev || e.f));
+    return [...(cfg?.calendar?.events || []).filter(e => !e.yearly), ...(cfg?.flights?.list || [])]
+      .filter(e => !shown.has(e)).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
   }
   // "in 12 days", "tomorrow 18:00", "today", "in 25 min", "in the air"
   function until(e) {
@@ -98,8 +100,8 @@ const EV = (() => {
     r.append(d, m, mk('div', 'cu', right || ''));
     return r;
   }
-  // the list: by month (a month stays together), flights read-only; with edit(ev), events are tapped to change them
-  function list(box, cfg, flights, { edit, guard, redraw } = {}) {
+  // the list: by month (a month stays together), with edit(ev) and editFlight(f), rows are tapped to change them
+  function list(box, cfg, flights, { edit, editFlight, guard, redraw } = {}) {
     const ev = upcoming(cfg, flights, 400);
     let month = '', grp = box;
     box.replaceChildren();
@@ -109,8 +111,9 @@ const EV = (() => {
       const k = e.t.getFullYear() + '-' + e.t.getMonth();
       if (k !== month) { month = k; group(capF(T.months[e.t.getMonth()]) + ' ' + e.t.getFullYear()); }
       const r = row(String(e.t.getDate()), capF(T.daysShort[e.t.getDay()]), e.title, e.allDay ? '' : e.hm || hhmm(e.t), capF(until(e)),
-        [e.flight ? 'fl' : '', e.ev?.yearly ? 'yr' : '', e.ev && edit ? 'ed' : ''].filter(Boolean).join(' '));
+        [e.flight ? 'fl' : '', e.ev?.yearly ? 'yr' : '', (e.ev ? edit : editFlight) ? 'ed' : ''].filter(Boolean).join(' '));
       if (e.ev && edit) tap(r, () => edit(e.ev), guard);
+      else if (e.f && editFlight) tap(r, () => editFlight(e.f), guard);
       grp.append(r);
     }
     const old = edit ? past(cfg, upcoming(cfg, flights, 36500)) : [];
@@ -118,13 +121,14 @@ const EV = (() => {
     // past one-off events stay out of the way until asked for
     const more = button(`${tr('ev.past')} (${old.length})`, 'pastbtn' + (box.showPast ? ' on' : ''), null);
     more.setAttribute('aria-expanded', !!box.showPast);
-    tap(more, () => { box.showPast = !box.showPast; redraw ? redraw() : list(box, cfg, flights, { edit, guard }); }, guard);
+    tap(more, () => { box.showPast = !box.showPast; redraw ? redraw() : list(box, cfg, flights, { edit, editFlight, guard }); }, guard);
     group(''); grp.replaceChildren(more);
     if (box.showPast) {
       for (const e of old) {
         const t = new Date(e.date + 'T12:00');
-        const r = row(String(t.getDate()), T.monthsShort[t.getMonth()] + ' ' + String(t.getFullYear()).slice(2), e.title, e.time, '', 'ed old');
-        tap(r, () => edit(e), guard);
+        const fl = !!e.number;
+        const r = row(String(t.getDate()), T.monthsShort[t.getMonth()] + ' ' + String(t.getFullYear()).slice(2), fl ? flightTitle(e) : e.title, e.time, '', fl ? 'fl ed old' : 'ed old');
+        tap(r, () => fl ? editFlight(e) : edit(e), guard);
         grp.append(r);
       }
     }
@@ -202,12 +206,13 @@ const EV = (() => {
       sh.box.querySelector('.evbtns').append(button(tr('cancel'), 'ghost', () => done(false)), button(ok, danger ? 'danger' : '', () => done(true)));
     });
   }
-  // fetch the settings, change their events, send them back (the screen has no copy of its own to keep)
-  async function store(change) {
+  // fetch the settings, change their events (or flights), send them back (the screen has no copy of its own to keep)
+  async function store(change, flights = false) {
     const get = await fetch('/api/config');
     if (!get.ok) throw new Error(errText((await get.text()).trim()));
     const c = await get.json();
-    c.calendar.events = change(c.calendar.events || []);
+    if (flights) c.flights.list = change(c.flights.list || []);
+    else c.calendar.events = change(c.calendar.events || []);
     const r = await fetch('/api/config', { method: 'POST', headers: { 'X-Frame': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(c) });
     if (!r.ok) throw new Error(errText((await r.text()).trim()));
     return c;
@@ -250,5 +255,33 @@ const EV = (() => {
     if (isNew && !top) title.focus();
     return sh;
   }
-  return { stepper, upcoming, until, list, tap, editor, sheet, ask, store, dateField, timeField, toggle, button, icon, depTime, airport, newId };
+  // the editor for one followed flight (null: a new one), opened from the calendar page and the Flights settings
+  function flightEditor(f, { save = change => store(change, true), ask: q = ask, toast, top = false, done } = {}) {
+    const isNew = !f;
+    const input = (value, hint, max) => { const i = mk('input', 'evt'); i.value = value; i.placeholder = hint; i.maxLength = max; return i; };
+    const n = input(f?.number || '', tr('fl.number'), 8), who = input(f?.note || '', tr('fl.note'), 40);
+    n.setAttribute('autocapitalize', 'characters');
+    const date = dateField(f?.date || iso(new Date()));
+    let busy = false;
+    const run = async change => {
+      if (busy) return;
+      busy = true;
+      try { await save(change); sh.close(); done?.(); } catch (err) { toast?.(err.message); } finally { busy = false; }
+    };
+    const ok = button(tr('ev.save'), '', () => {
+      const num = n.value.toUpperCase().replace(/\s/g, '');
+      if (!/^[A-Z0-9]{2,3}[0-9]{1,4}[A-Z]?$/.test(num)) { toast?.(tr('fl.need')); return n.focus(); }
+      const x = { id: f?.id || newId(), number: num, date: date.get(), note: who.value.trim() };
+      run(list => { const i = list.findIndex(y => y.id === x.id); if (i >= 0) list[i] = x; else list.push(x); return list; });
+    });
+    const del = isNew ? '' : button(tr('ev.delete'), 'ghost del', async () => {
+      if (await q(tr('fl.deleteConfirm', { n: f.number }), { danger: true, top, ok: tr('ev.delete') })) run(list => list.filter(y => y.id !== f.id));
+    });
+    const btns = mk('div', 'evbtns');
+    btns.append(del, mk('span', 'grow'), button(tr('cancel'), 'ghost', () => sh.close()), ok);
+    const sh = sheet(tr(isNew ? 'fl.new' : 'fl.edit'), [n, mk('div', 'evl', tr('fl.day')), date.el, who, btns], { top });
+    if (isNew && !top) n.focus();
+    return sh;
+  }
+  return { flightEditor, stepper, upcoming, until, list, tap, editor, sheet, ask, store, dateField, timeField, toggle, button, icon, depTime, airport, newId };
 })();
