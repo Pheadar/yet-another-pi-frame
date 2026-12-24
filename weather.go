@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"sync"
@@ -240,6 +241,7 @@ func getForecast(s Spot, units string) (*Forecast, error) {
 		if c, ok := fcCache.m[key]; ok {
 			return c.f, nil
 		}
+		log.Printf("weather: forecast: %v", err)
 		return nil, err
 	}
 	at := func(p []*int, i int) int {
