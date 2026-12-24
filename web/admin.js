@@ -714,21 +714,39 @@ $('#moveSel').onchange = async e => {
 async function forSel(fn) { for (const id of [...selected]) await fn(id).catch(e => toast(e.message)); selected.clear(); loadPhotos(); }
 $('#delSel').onclick = async () => selected.size && await ask(tr('photos.deleteConfirm', { n: selected.size }), { danger: true }) && forSel(id => api('/api/photos/' + id, undefined, 'DELETE'));
 $('#hideSel').onclick = () => forSel(id => api('/api/photos/' + id, { hidden: !photos.find(p => p.id === id).hidden }));
+// XMLHttpRequest, because fetch can't report upload progress
+const postForm = (url, body, progress) => new Promise((ok, fail) => {
+  const x = new XMLHttpRequest();
+  x.open('POST', url);
+  x.setRequestHeader('X-Frame', '1');
+  x.upload.onprogress = e => e.lengthComputable && progress(e.loaded / e.total);
+  x.onload = () => { try { if (x.status >= 300) throw new Error(errText(x.responseText)); ok(JSON.parse(x.responseText)); } catch (e) { fail(e); } };
+  x.onerror = () => fail(new Error(errText('upload_interrupted')));
+  x.send(body);
+});
 $('#upFiles').onchange = async e => {
   const files = [...e.target.files];
-  let done = 0, errs = [];
+  let done = 0, errs = [], sent = 0;
+  const total = files.reduce((t, f) => t + f.size, 0) || 1, bar = $('#upBar'), fill = bar.firstElementChild;
+  bar.hidden = false; fill.style.width = '0';
   for (let i = 0; i < files.length; i += 5) { // small batches: progress + modest memory use on the Pi
     const fd = new FormData();
     const up = $('#upAlbum').value;
     fd.append('album', (up === NEW_ALBUM ? $('#upNew').value : up).trim() || tr('photos.defaultAlbum'));
     files.slice(i, i + 5).forEach(f => fd.append('files', f));
-    $('#upStatus').textContent = tr('photos.sending', { n: Math.min(i + 5, files.length), of: files.length });
+    const size = files.slice(i, i + 5).reduce((t, f) => t + f.size, 0);
+    const show = part => { // part: fraction of this batch already sent
+      const pct = Math.min(100, Math.round((sent + size * part) / total * 100));
+      fill.style.width = pct + '%';
+      $('#upStatus').textContent = tr('photos.sending', { n: Math.min(i + 5, files.length), of: files.length }) + ` · ${pct}%`;
+    };
+    show(0);
     try {
-      const r = await fetch('/api/photos', { method: 'POST', headers: { 'X-Frame': '1' }, body: fd });
-      if (!r.ok) throw new Error(errText(await r.text()));
-      const j = await r.json(); done += (j.added || []).length; errs.push(...(j.errors || []).map(errText));
+      const j = await postForm('/api/photos', fd, show); done += (j.added || []).length; errs.push(...(j.errors || []).map(errText));
     } catch (err) { errs.push(err.message); }
+    sent += size;
   }
+  bar.hidden = true;
   $('#upStatus').textContent = tr('photos.added', { n: done }) + (errs.length ? ' ' + tr('errors') + ': ' + errs.join('; ') : '');
   e.target.value = '';
   loadPhotos();

@@ -7,6 +7,7 @@ Each release's section is also its notes on GitHub (`deploy/release.sh` copies i
 - "Screen on" now works during the night schedule.
 - Weather forecast: works behind routers that send malformed DNS replies.
 - A screen turned off by hand comes back on at the schedule's next "On at" time.
+- Photos: adding photos shows a progress bar and percentage.
 
 ## v1.3.3
 
