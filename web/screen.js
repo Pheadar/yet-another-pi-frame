@@ -52,7 +52,7 @@ let remote = false; // another screen (tablet, TV…) paired with this frame
 // and its own controls are sent to the main screen, which then moves every copy along.
 let mirror = false, lastSync = null, syncN = 0;
 // indep: an independent screen. Its own photos, look and night schedule (it sleeps and wakes itself)
-let indep = false, ownDisp = null, ownOff = false, wakeUntil = 0;
+let indep = false, ownDisp = null, ownOff = false, wakeUntil = 0, wasNight = false;
 let mode = 'slideshow', busy = false;
 
 // ---------- date/time formatting (all configurable) ----------
@@ -787,6 +787,8 @@ function touched() {
 function ownDisplay(d) {
   if (d) ownDisp = d;
   if (!ownDisp) return;
+  if (wasNight && ownDisp.on) ownOff = false; // the "On at" time also undoes "Screen off"
+  wasNight = !ownDisp.on;
   const on = ownDisp.on && !ownOff || Date.now() < wakeUntil;
   renderDisplay({ ...ownDisp, on });
 }

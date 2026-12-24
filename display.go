@@ -32,6 +32,7 @@ type Display struct {
 	sleptAt   time.Time
 	wakeUntil time.Time
 	manualOff bool
+	wasNight  bool // the schedule had the screen off at the last tick
 	dark      bool // it is night (see darkNow): the radar's night theme
 	pi        bool // the monitor is the frame's own (DDC/CI, HDMI power); elsewhere the screen page dims and blanks itself
 }
@@ -151,6 +152,9 @@ func (d *Display) SetManualOff(off bool) {
 	d.mu.Lock()
 	d.manualOff = off
 	d.wakeUntil = time.Time{}
+	if c := d.cfg.Get(); !off && nightNow(c, time.Now()) {
+		d.wakeUntil = time.Now().Add(wakeFor(c)) // "Screen on" at night: on for a while
+	}
 	d.mu.Unlock()
 	d.Tick()
 }
@@ -165,7 +169,12 @@ func (d *Display) Tick() {
 	if !d.wakeUntil.IsZero() && !now.Before(d.wakeUntil) {
 		d.wakeUntil = time.Time{}
 	}
-	wantOn := !(nightNow(c, now) || d.manualOff) || now.Before(d.wakeUntil)
+	night := nightNow(c, now)
+	if d.wasNight && !night {
+		d.manualOff = false // the "On at" time also undoes "Turn off screen"
+	}
+	d.wasNight = night
+	wantOn := !(night || d.manualOff) || now.Before(d.wakeUntil)
 	level := levelNow(c, now)
 	if !d.ddcTried && c.Schedule.Method != "software" && d.pi {
 		d.ddcTried = true

@@ -1,3 +1,7 @@
+// Some home routers put the EDNS0 record in the wrong place in their DNS replies, and
+// Go then reports "no such host". Ask without EDNS0.
+//
+//go:debug netedns0=0
 package main
 
 import (
