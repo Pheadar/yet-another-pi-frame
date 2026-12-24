@@ -5,6 +5,7 @@ Each release's section is also its notes on GitHub (`deploy/release.sh` copies i
 ## v1.3.4
 
 - "Screen on" now works during the night schedule.
+- A screen turned off by hand comes back on at the schedule's next "On at" time.
 
 ## v1.3.3
 
